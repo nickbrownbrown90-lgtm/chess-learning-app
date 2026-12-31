@@ -1,0 +1,372 @@
+@import "tailwindcss";
+
+:root {
+  --target-size: 36px;
+  --font-ui: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-pixel: 'Silkscreen', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-classic: 'Lora', Georgia, Cambria, 'Times New Roman', serif;
+  --danger-overlay: rgba(239, 68, 68, 0.28);
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
+}
+
+/* Overworld Meadow — Blocky Mode (Default) */
+[data-theme='blocky'] {
+  --app-bg: linear-gradient(180deg, #e5eed9 0%, #d2e1be 100%);
+  --app-ink: #1f2419;
+  --app-muted: #4b563c;
+  --bar-bg: rgba(246, 244, 232, 0.92);
+  --bar-border: #8b7355;
+  --bar-shadow: 0 3px 0 rgba(51, 33, 20, 0.22), 0 8px 20px rgba(42, 54, 24, 0.12);
+  --surface-btn: #efe9d4;
+  --surface-btn-hover: #f8f4e6;
+  --surface-btn-border: #785b3d;
+  --surface-btn-ink: #2c2116;
+  --surface-active-bg: #537a2b;
+  --surface-active-ink: #fcfaf0;
+  --surface-active-border: #2e4816;
+  --board-frame-bg: #4a3321;
+  --board-frame-top: #6d4c31;
+  --board-frame-bottom: #332114;
+  --board-frame-inner: #2a1a0e;
+  --board-coord-color: #f6eedc;
+  --board-shadow: 0 14px 32px rgba(28, 36, 16, 0.34), 0 4px 0 #26180d;
+  --square-light: #7fa052;
+  --square-dark: #573d26;
+  --square-light-bevel: inset 2px 2px 0 rgba(255, 255, 255, 0.17), inset -2px -2px 0 rgba(35, 54, 18, 0.3);
+  --square-dark-bevel: inset 2px 2px 0 rgba(255, 236, 210, 0.11), inset -2px -2px 0 rgba(22, 13, 7, 0.42);
+  --square-radius: 0px;
+  --frame-radius: 6px;
+  --btn-radius: 6px;
+  --heading-font: var(--font-pixel);
+  --coord-font: var(--font-pixel);
+  --coord-tracking: 0.04em;
+  --focus-ring: #facc15;
+  --dialog-bg: #f3ecda;
+  --dialog-border: #4a3321;
+  --dialog-ink: #261b12;
+}
+
+/* Tournament Finish — Classic Mode */
+[data-theme='classic'] {
+  --app-bg: linear-gradient(180deg, #f5f1e8 0%, #e6dfd1 100%);
+  --app-ink: #241b14;
+  --app-muted: #5c4b3c;
+  --bar-bg: rgba(252, 249, 243, 0.94);
+  --bar-border: #c4b39b;
+  --bar-shadow: 0 4px 18px rgba(45, 31, 18, 0.1);
+  --surface-btn: #f4eee2;
+  --surface-btn-hover: #fbf8f2;
+  --surface-btn-border: #b8a48b;
+  --surface-btn-ink: #2c2017;
+  --surface-active-bg: #3b2a1e;
+  --surface-active-ink: #faf4e8;
+  --surface-active-border: #231810;
+  --board-frame-bg: #3b2a1e;
+  --board-frame-top: #563e2c;
+  --board-frame-bottom: #261a12;
+  --board-frame-inner: #b9975b;
+  --board-coord-color: #ebe0cb;
+  --board-shadow: 0 18px 40px rgba(34, 22, 12, 0.28), 0 2px 6px rgba(34, 22, 12, 0.18);
+  --square-light: #efe2c8;
+  --square-dark: #a0704a;
+  --square-light-bevel: inset 0 0 0 0 transparent;
+  --square-dark-bevel: inset 0 0 0 0 transparent;
+  --square-radius: 0px;
+  --frame-radius: 10px;
+  --btn-radius: 9px;
+  --heading-font: var(--font-classic);
+  --coord-font: var(--font-ui);
+  --coord-tracking: 0.06em;
+  --focus-ring: #b45309;
+  --dialog-bg: #faf6ee;
+  --dialog-border: #3b2a1e;
+  --dialog-ink: #231912;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100dvh;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  font-family: var(--font-ui);
+  color: var(--app-ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.app-shell {
+  height: 100dvh;
+  width: 100%;
+  overflow: hidden;
+  background: var(--app-bg);
+  color: var(--app-ink);
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+}
+
+.safe-header {
+  background: var(--bar-bg);
+  border-bottom: 2px solid var(--bar-border);
+  box-shadow: var(--bar-shadow);
+  backdrop-filter: blur(8px);
+}
+
+.brand-heading {
+  font-family: var(--heading-font);
+  text-wrap: balance;
+}
+
+.board-frame {
+  background: var(--board-frame-bg);
+  border-radius: var(--frame-radius);
+  border-top: 3px solid var(--board-frame-top);
+  border-left: 3px solid var(--board-frame-top);
+  border-right: 3px solid var(--board-frame-bottom);
+  border-bottom: 3px solid var(--board-frame-bottom);
+  box-shadow: var(--board-shadow);
+}
+
+[data-theme='blocky'] .board-frame {
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.025) 0 8px,
+      rgba(0, 0, 0, 0.03) 8px 16px
+    ),
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.02) 0 10px,
+      rgba(0, 0, 0, 0.04) 10px 20px
+    );
+}
+
+.board-grid-inset {
+  border: 2px solid var(--board-frame-inner);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.board-coord {
+  font-family: var(--coord-font);
+  color: var(--board-coord-color);
+  letter-spacing: var(--coord-tracking);
+  font-size: clamp(0.58rem, 1.35vmin, 0.8rem);
+  line-height: 1;
+}
+
+/* Square tile styles */
+.square-tile {
+  touch-action: manipulation;
+  position: relative;
+  border: 0;
+  padding: 0;
+  border-radius: var(--square-radius);
+}
+
+.square-tile-light {
+  background-color: var(--square-light);
+  box-shadow: var(--square-light-bevel);
+}
+
+.square-tile-dark {
+  background-color: var(--square-dark);
+  box-shadow: var(--square-dark-bevel);
+}
+
+/* Subtle Overworld Meadow voxel grass & loam specks (kept very low opacity for clarity) */
+[data-theme='blocky'] .square-tile-light {
+  background-image:
+    linear-gradient(0deg, rgba(164, 198, 98, 0.16) 0 12.5%, transparent 12.5% 87.5%, rgba(45, 70, 22, 0.1) 87.5%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Crect x='1' y='1' width='1' height='1' fill='%2399ba65' fill-opacity='0.35'/%3E%3Crect x='5' y='2' width='1' height='1' fill='%235f7f38' fill-opacity='0.28'/%3E%3Crect x='2' y='6' width='1' height='1' fill='%235f7f38' fill-opacity='0.24'/%3E%3Crect x='6' y='5' width='1' height='1' fill='%23a8c873' fill-opacity='0.3'/%3E%3C/svg%3E");
+  background-size: 100% 100%, 32px 32px;
+  image-rendering: pixelated;
+}
+
+[data-theme='blocky'] .square-tile-dark {
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Crect x='1' y='2' width='1' height='1' fill='%23785436' fill-opacity='0.35'/%3E%3Crect x='4' y='1' width='1' height='1' fill='%233d2917' fill-opacity='0.35'/%3E%3Crect x='6' y='5' width='1' height='1' fill='%236e4d32' fill-opacity='0.3'/%3E%3Crect x='2' y='6' width='1' height='1' fill='%23382413' fill-opacity='0.38'/%3E%3Crect x='0' y='4' width='1' height='1' fill='%238a6343' fill-opacity='0.22'/%3E%3C/svg%3E");
+  background-size: 32px 32px;
+  image-rendering: pixelated;
+}
+
+[data-theme='classic'] .square-tile-light {
+  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0%, rgba(190, 160, 110, 0.08) 100%);
+}
+
+[data-theme='classic'] .square-tile-dark {
+  background-image: linear-gradient(135deg, rgba(255, 232, 200, 0.06) 0%, rgba(36, 20, 8, 0.14) 100%);
+}
+
+/* Interactive toolbar button minimums (tablet touch friendly) */
+.control-btn {
+  touch-action: manipulation;
+  min-block-size: var(--target-size);
+  min-inline-size: var(--target-size);
+  border-radius: var(--btn-radius);
+  border: 2px solid var(--surface-btn-border);
+  background: var(--surface-btn);
+  color: var(--surface-btn-ink);
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 100ms ease;
+}
+
+.control-btn:hover:not(:disabled):not([aria-pressed='true']):not(.control-btn-active) {
+  background: var(--surface-btn-hover);
+}
+
+.control-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.control-btn[aria-pressed='true'],
+.control-btn-active {
+  background: var(--surface-active-bg);
+  color: var(--surface-active-ink);
+  border-color: var(--surface-active-border);
+}
+
+.control-btn[aria-pressed='true']:hover:not(:disabled),
+.control-btn-active:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.control-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+[data-theme='blocky'] .control-btn {
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.32), inset 0 -2px 0 rgba(0, 0, 0, 0.14);
+}
+
+[data-theme='blocky'] .control-btn[aria-pressed='true'],
+[data-theme='blocky'] .control-btn-active {
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.18), inset 0 -2px 0 rgba(0, 0, 0, 0.28);
+}
+
+.control-btn-danger[aria-pressed='true'] {
+  background: #dc2626;
+  color: #fff7f7;
+  border-color: #7f1d1d;
+}
+
+.control-btn-danger[aria-pressed='true']:hover:not(:disabled) {
+  background: #b91c1c;
+  color: #fff7f7;
+  border-color: #7f1d1d;
+}
+
+/* High-contrast keyboard focus outlines */
+:where(button, [role='button']):focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+  z-index: 30;
+}
+
+/* Danger Vision overlay — exact translucent soft red requested */
+.danger-overlay {
+  background-color: var(--danger-overlay);
+  box-shadow: inset 0 0 0 1px rgba(220, 38, 38, 0.38);
+}
+
+@keyframes danger-breathe {
+  0%,
+  100% {
+    opacity: 0.82;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.danger-overlay-pulse {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: danger-breathe 2.4s ease-in-out infinite;
+  }
+}
+
+/* Checked king pulse */
+.check-king-overlay {
+  background: radial-gradient(circle, rgba(239, 68, 68, 0.72) 0%, rgba(185, 28, 28, 0.42) 60%, rgba(127, 29, 29, 0.15) 100%);
+  box-shadow: inset 0 0 0 3px rgba(248, 113, 113, 0.9);
+}
+
+@keyframes king-check-pulse {
+  0%,
+  100% {
+    opacity: 0.78;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.check-king-pulse {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: king-check-pulse 1.8s ease-in-out infinite;
+  }
+}
+
+/* Piece transitions strictly respecting reduced motion */
+.piece-wrapper {
+  @media (prefers-reduced-motion: no-preference) {
+    transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+/* Black voxel rim filter so obsidian pieces read cleanly on #573D26 loamy soil */
+.piece-voxel-black {
+  filter: drop-shadow(0 0 1.25px rgba(252, 248, 236, 0.85)) drop-shadow(0 2px 1px rgba(0, 0, 0, 0.42));
+}
+
+.piece-voxel-white {
+  filter: drop-shadow(0 2px 1px rgba(22, 16, 10, 0.45));
+}
+
+.piece-staunton {
+  filter: drop-shadow(0 2px 2px rgba(20, 14, 10, 0.32));
+}
+
+/* Native <dialog> modal styling */
+.game-dialog {
+  margin: auto;
+  padding: 0;
+  border: 3px solid var(--dialog-border);
+  border-radius: var(--frame-radius);
+  background: var(--dialog-bg);
+  color: var(--dialog-ink);
+  box-shadow: 0 24px 60px rgba(15, 12, 8, 0.42);
+  max-width: min(92vw, 24rem);
+  width: 100%;
+}
+
+.game-dialog::backdrop {
+  background: rgba(18, 15, 12, 0.56);
+  backdrop-filter: blur(3px);
+}
+
+/* Accessible visually hidden utility */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
