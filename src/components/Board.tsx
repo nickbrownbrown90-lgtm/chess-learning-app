@@ -7,13 +7,155 @@ import {
   RANKS,
   colorLabel,
   drawReasonLabel,
+  type BoardSquareData,
   type GameSnapshot,
+  type LastMove,
   type PendingPromotion,
   type PromotionPiece,
   type ThemeMode,
 } from '../lib/chessEngine'
+import type { ObstacleKind } from '../lib/dojoEngine'
+import { BoardEffects, type EmeraldBurstEvent } from './BoardEffects'
 import { Piece } from './Piece'
 import { Square } from './Square'
+
+export interface BoardCanvasProps {
+  squares: readonly BoardSquareData[]
+  theme: ThemeMode
+  dangerVision: boolean
+  selectedSquare: SquareName | null
+  lastMove: LastMove | null
+  legalMoves: Map<SquareName, { isCapture: boolean }>
+  checkedKingSquare?: SquareName | null
+  emeralds?: ReadonlySet<SquareName>
+  obstacles?: ReadonlyMap<SquareName, ObstacleKind>
+  zombieSquares?: ReadonlySet<SquareName>
+  diamondQueenSquare?: SquareName | null
+  promotionBeaconSquare?: SquareName | null
+  bursts?: readonly EmeraldBurstEvent[]
+  showConfetti?: boolean
+  confettiKey?: number
+  ariaLabel?: string
+  onSquarePress: (square: SquareName) => void
+}
+
+export function BoardCanvas({
+  squares,
+  theme,
+  dangerVision,
+  selectedSquare,
+  lastMove,
+  legalMoves,
+  checkedKingSquare = null,
+  emeralds,
+  obstacles,
+  zombieSquares,
+  diamondQueenSquare = null,
+  promotionBeaconSquare = null,
+  bursts = [],
+  showConfetti = false,
+  confettiKey = 0,
+  ariaLabel = 'Chessboard',
+  onSquarePress,
+}: BoardCanvasProps) {
+  const fileLabels = FILES.map((file) => file.toUpperCase())
+
+  return (
+    <div
+      className="board-frame board-responsive relative aspect-square select-none shrink-0"
+      style={{
+        display: 'grid',
+        gridTemplateColumns: 'clamp(16px, 3.6%, 26px) minmax(0, 1fr) clamp(16px, 3.6%, 26px)',
+        gridTemplateRows: 'clamp(16px, 3.6%, 26px) minmax(0, 1fr) clamp(16px, 3.6%, 26px)',
+      }}
+    >
+      {/* Top-left corner spacer */}
+      <span aria-hidden="true" />
+
+      {/* Top file rail (A-H) */}
+      <div aria-hidden="true" className="grid grid-cols-8 items-center justify-items-center">
+        {fileLabels.map((label) => (
+          <span key={`top-${label}`} className="board-coord font-bold">
+            {label}
+          </span>
+        ))}
+      </div>
+
+      {/* Top-right corner spacer */}
+      <span aria-hidden="true" />
+
+      {/* Left rank rail (8-1) */}
+      <div aria-hidden="true" className="grid grid-rows-8 items-center justify-items-center">
+        {RANKS.map((rank) => (
+          <span key={`left-${rank}`} className="board-coord font-bold">
+            {rank}
+          </span>
+        ))}
+      </div>
+
+      {/* 8x8 grid + unclipped particle overlay wrapper */}
+      <div className="relative w-full h-full">
+        <div
+          role="group"
+          aria-label={ariaLabel}
+          className="board-grid-inset grid grid-cols-8 grid-rows-8 w-full h-full overflow-hidden"
+        >
+          {squares.map((sq) => {
+            const moveMeta = legalMoves.get(sq.square)
+            const isLastMove =
+              lastMove !== null && (lastMove.from === sq.square || lastMove.to === sq.square)
+
+            return (
+              <Square
+                key={sq.square}
+                data={sq}
+                theme={theme}
+                isSelected={selectedSquare === sq.square}
+                isLastMove={isLastMove}
+                isLegalMove={Boolean(moveMeta)}
+                isCaptureTarget={Boolean(moveMeta?.isCapture)}
+                isInCheck={checkedKingSquare === sq.square}
+                showDanger={dangerVision && sq.isDanger}
+                hasEmerald={emeralds ? emeralds.has(sq.square) : false}
+                obstacle={obstacles ? obstacles.get(sq.square) ?? null : null}
+                isZombieDummy={zombieSquares ? zombieSquares.has(sq.square) : false}
+                isDiamondQueen={diamondQueenSquare === sq.square}
+                isPromotionBeacon={promotionBeaconSquare === sq.square}
+                onSelect={onSquarePress}
+              />
+            )
+          })}
+        </div>
+
+        <BoardEffects bursts={bursts} showConfetti={showConfetti} confettiKey={confettiKey} />
+      </div>
+
+      {/* Right rank rail (8-1) */}
+      <div aria-hidden="true" className="grid grid-rows-8 items-center justify-items-center">
+        {RANKS.map((rank) => (
+          <span key={`right-${rank}`} className="board-coord font-bold">
+            {rank}
+          </span>
+        ))}
+      </div>
+
+      {/* Bottom-left corner spacer */}
+      <span aria-hidden="true" />
+
+      {/* Bottom file rail (A-H) */}
+      <div aria-hidden="true" className="grid grid-cols-8 items-center justify-items-center">
+        {fileLabels.map((label) => (
+          <span key={`bottom-${label}`} className="board-coord font-bold">
+            {label}
+          </span>
+        ))}
+      </div>
+
+      {/* Bottom-right corner spacer */}
+      <span aria-hidden="true" />
+    </div>
+  )
+}
 
 interface BoardProps {
   snapshot: GameSnapshot
@@ -88,107 +230,19 @@ export function Board({
           ? `${drawReasonLabel(outcome.reason)}.`
           : ''
 
-  const fileLabels = FILES.map((file) => file.toUpperCase())
-
   return (
     <>
-      <div
-        className="board-frame relative aspect-square w-[min(80vmin,calc(100dvh-6.25rem),calc(100vw-1.25rem))] max-h-[80vmin] max-w-[80vmin] select-none"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'clamp(18px, 3.6%, 28px) minmax(0, 1fr) clamp(18px, 3.6%, 28px)',
-          gridTemplateRows: 'clamp(18px, 3.6%, 28px) minmax(0, 1fr) clamp(18px, 3.6%, 28px)',
-        }}
-      >
-        {/* Top-left corner spacer */}
-        <span aria-hidden="true" />
-
-        {/* Top file rail (A-H) */}
-        <div
-          aria-hidden="true"
-          className="grid grid-cols-8 items-center justify-items-center"
-        >
-          {fileLabels.map((label) => (
-            <span key={`top-${label}`} className="board-coord font-bold">
-              {label}
-            </span>
-          ))}
-        </div>
-
-        {/* Top-right corner spacer */}
-        <span aria-hidden="true" />
-
-        {/* Left rank rail (8-1) */}
-        <div
-          aria-hidden="true"
-          className="grid grid-rows-8 items-center justify-items-center"
-        >
-          {RANKS.map((rank) => (
-            <span key={`left-${rank}`} className="board-coord font-bold">
-              {rank}
-            </span>
-          ))}
-        </div>
-
-        {/* 8x8 Chessboard grid */}
-        <div
-          role="group"
-          aria-label="Chessboard"
-          className="board-grid-inset grid grid-cols-8 grid-rows-8 w-full h-full overflow-hidden"
-        >
-          {snapshot.squares.map((sq) => {
-            const moveMeta = legalMoves.get(sq.square)
-            const isLastMove =
-              snapshot.lastMove !== null &&
-              (snapshot.lastMove.from === sq.square || snapshot.lastMove.to === sq.square)
-
-            return (
-              <Square
-                key={sq.square}
-                data={sq}
-                theme={theme}
-                isSelected={selectedSquare === sq.square}
-                isLastMove={isLastMove}
-                isLegalMove={Boolean(moveMeta)}
-                isCaptureTarget={Boolean(moveMeta?.isCapture)}
-                isInCheck={snapshot.checkedKingSquare === sq.square}
-                showDanger={dangerVision && sq.isDanger}
-                onSelect={onSquarePress}
-              />
-            )
-          })}
-        </div>
-
-        {/* Right rank rail (8-1) */}
-        <div
-          aria-hidden="true"
-          className="grid grid-rows-8 items-center justify-items-center"
-        >
-          {RANKS.map((rank) => (
-            <span key={`right-${rank}`} className="board-coord font-bold">
-              {rank}
-            </span>
-          ))}
-        </div>
-
-        {/* Bottom-left corner spacer */}
-        <span aria-hidden="true" />
-
-        {/* Bottom file rail (A-H) */}
-        <div
-          aria-hidden="true"
-          className="grid grid-cols-8 items-center justify-items-center"
-        >
-          {fileLabels.map((label) => (
-            <span key={`bottom-${label}`} className="board-coord font-bold">
-              {label}
-            </span>
-          ))}
-        </div>
-
-        {/* Bottom-right corner spacer */}
-        <span aria-hidden="true" />
-      </div>
+      <BoardCanvas
+        squares={snapshot.squares}
+        theme={theme}
+        dangerVision={dangerVision}
+        selectedSquare={selectedSquare}
+        lastMove={snapshot.lastMove}
+        legalMoves={legalMoves}
+        checkedKingSquare={snapshot.checkedKingSquare}
+        ariaLabel="Free Play chessboard"
+        onSquarePress={onSquarePress}
+      />
 
       {/* Native modal dialog for pawn promotion */}
       <dialog
@@ -209,18 +263,19 @@ export function Board({
         {pendingPromotion && (
           <div className="p-5 flex flex-col gap-4">
             <div className="text-center">
-              <h2 id="promotion-dialog-title" className="brand-heading text-lg font-bold">
+              <h1 id="promotion-dialog-title" className="brand-heading text-lg font-bold">
                 Promote Pawn
-              </h2>
+              </h1>
               <p className="text-sm opacity-80 mt-1">
                 Choose a new piece for {pendingPromotion.to.toUpperCase()}.
               </p>
             </div>
             <div className="grid grid-cols-4 gap-2.5">
-              {PROMOTION_PIECES.map((pieceType) => (
+              {PROMOTION_PIECES.map((pieceType, idx) => (
                 <button
                   key={pieceType}
                   type="button"
+                  autoFocus={idx === 0}
                   onClick={() => onPromote(pieceType)}
                   className="control-btn flex flex-col items-center justify-center gap-1 p-2 aspect-square cursor-pointer"
                   aria-label={`Promote to ${PIECE_NAMES[pieceType]}`}
@@ -274,14 +329,15 @@ export function Board({
             />
           </div>
           <div>
-            <h2 id="gameover-dialog-title" className="brand-heading text-2xl font-bold">
+            <h1 id="gameover-dialog-title" className="brand-heading text-2xl font-bold">
               {gameOverTitle}
-            </h2>
+            </h1>
             <p className="text-sm mt-1.5 opacity-85">{gameOverSubtitle}</p>
           </div>
           <div className="flex flex-col w-full gap-2">
             <button
               type="button"
+              autoFocus
               onClick={onPlayAgain}
               className="control-btn control-btn-active w-full py-2.5 text-sm font-bold cursor-pointer"
             >

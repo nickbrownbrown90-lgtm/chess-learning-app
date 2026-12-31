@@ -1,5 +1,7 @@
 import type { Square as SquareName } from 'chess.js'
 import { PIECE_NAMES, colorLabel, type BoardSquareData, type ThemeMode } from '../lib/chessEngine'
+import type { ObstacleKind } from '../lib/dojoEngine'
+import { DiamondQueenSvg, EmeraldSvg, ObstacleTile, ZombiePawnSvg } from './DojoSprites'
 import { Piece } from './Piece'
 
 interface SquareProps {
@@ -11,6 +13,11 @@ interface SquareProps {
   isCaptureTarget: boolean
   isInCheck: boolean
   showDanger: boolean
+  hasEmerald?: boolean
+  obstacle?: ObstacleKind | null
+  isZombieDummy?: boolean
+  isDiamondQueen?: boolean
+  isPromotionBeacon?: boolean
   onSelect: (square: SquareName) => void
 }
 
@@ -23,15 +30,35 @@ export function Square({
   isCaptureTarget,
   isInCheck,
   showDanger,
+  hasEmerald = false,
+  obstacle = null,
+  isZombieDummy = false,
+  isDiamondQueen = false,
+  isPromotionBeacon = false,
   onSelect,
 }: SquareProps) {
   const { square, isLight, piece } = data
 
   const labelParts: string[] = [square.toUpperCase()]
-  if (piece) {
+  if (obstacle === 'lava') {
+    labelParts.push('lava obstacle, blocked')
+  } else if (obstacle === 'cobblestone') {
+    labelParts.push('cobblestone obstacle, blocked')
+  } else if (isDiamondQueen) {
+    labelParts.push('White Diamond Queen')
+  } else if (isZombieDummy) {
+    labelParts.push('Zombie pawn dummy')
+  } else if (piece) {
     labelParts.push(`${colorLabel(piece.color)} ${PIECE_NAMES[piece.type]}`)
   } else {
     labelParts.push('empty')
+  }
+
+  if (hasEmerald) {
+    labelParts.push('emerald collectible')
+  }
+  if (isPromotionBeacon && !isDiamondQueen) {
+    labelParts.push('promotion goal')
   }
   if (isSelected) {
     labelParts.push('selected')
@@ -45,8 +72,10 @@ export function Square({
     labelParts.push('in check')
   }
   if (showDanger) {
-    labelParts.push('attacked by Black')
+    labelParts.push('attacked square')
   }
+
+  const isBlockedObstacle = obstacle !== null
 
   return (
     <button
@@ -54,30 +83,53 @@ export function Square({
       data-square={square}
       aria-label={labelParts.join(', ')}
       aria-pressed={isSelected}
-      onClick={() => onSelect(square)}
+      aria-disabled={isBlockedObstacle || undefined}
+      onClick={() => {
+        if (!isBlockedObstacle) {
+          onSelect(square)
+        }
+      }}
       className={[
-        'square-tile flex items-center justify-center w-full h-full overflow-hidden select-none cursor-pointer',
+        'square-tile flex items-center justify-center w-full h-full overflow-hidden select-none',
+        isBlockedObstacle ? 'cursor-not-allowed' : 'cursor-pointer',
         isLight ? 'square-tile-light' : 'square-tile-dark',
       ].join(' ')}
     >
-      {/* Last-move warm gold tint */}
-      {isLastMove && !isSelected && (
+      {/* Non-traversable obstacle tile (Lava / Cobblestone) */}
+      {obstacle && <ObstacleTile kind={obstacle} theme={theme} />}
+
+      {/* Promotion goal beacon (e.g. e8 in Level 4 Villager March) */}
+      {isPromotionBeacon && !isDiamondQueen && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-amber-300/32"
+          className="promotion-beacon pointer-events-none absolute inset-0 z-[6] flex items-center justify-center"
+        >
+          <span className="w-[72%] h-[72%] rounded-md border-2 border-dashed border-cyan-300/90 flex items-center justify-center">
+            <span className="text-[10px] sm:text-xs font-black tracking-tight text-cyan-50 drop-shadow-[0_1px_2px_rgba(8,51,68,0.95)]">
+              ★
+            </span>
+          </span>
+        </span>
+      )}
+
+      {/* Last-move warm gold tint */}
+      {isLastMove && !isSelected && !obstacle && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-[5] bg-amber-300/32"
         />
       )}
 
       {/* Selected origin square highlight */}
-      {isSelected && (
+      {isSelected && !obstacle && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-amber-300/45 shadow-[inset_0_0_0_3px_#facc15]"
+          className="pointer-events-none absolute inset-0 z-[6] bg-amber-300/45 shadow-[inset_0_0_0_3px_#facc15]"
         />
       )}
 
-      {/* Danger Vision overlay (squares attacked by Black) */}
-      {showDanger && (
+      {/* Danger Vision overlay */}
+      {showDanger && !obstacle && (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 danger-overlay danger-overlay-pulse z-10"
@@ -92,33 +144,58 @@ export function Square({
         />
       )}
 
-      {/* Piece sprite */}
-      {piece && (
+      {/* Piece sprite (normal, Zombie dummy, or crafted Diamond Queen) */}
+      {piece && !obstacle && (
         <span
           className={[
             'piece-wrapper pointer-events-none relative z-20 flex items-center justify-center w-full h-full',
             isSelected ? 'scale-110 -translate-y-[3%]' : 'scale-100',
           ].join(' ')}
         >
-          <Piece
-            type={piece.type}
-            color={piece.color}
-            theme={theme}
-            className="w-[82%] h-[82%]"
-          />
+          {isDiamondQueen ? (
+            <DiamondQueenSvg theme={theme} className="w-[84%] h-[84%]" />
+          ) : isZombieDummy ? (
+            <ZombiePawnSvg theme={theme} className="w-[82%] h-[82%]" />
+          ) : (
+            <Piece
+              type={piece.type}
+              color={piece.color}
+              theme={theme}
+              className="w-[82%] h-[82%]"
+            />
+          )}
         </span>
       )}
 
-      {/* Empty legal move dot — bright translucent green with dark forest rim for crisp legibility on grass & soil */}
-      {isLegalMove && !isCaptureTarget && (
+      {/* Collectible Emerald: centered on empty tile, or corner badge when held by Zombie */}
+      {hasEmerald && !piece && !obstacle && (
+        <span
+          aria-hidden="true"
+          className="emerald-float pointer-events-none absolute inset-0 z-[25] flex items-center justify-center"
+        >
+          <EmeraldSvg theme={theme} className="w-[62%] h-[62%]" />
+        </span>
+      )}
+
+      {hasEmerald && piece && !obstacle && (
+        <span
+          aria-hidden="true"
+          className="emerald-float pointer-events-none absolute top-[3%] right-[3%] z-[25] w-[42%] h-[42%] flex items-center justify-center"
+        >
+          <EmeraldSvg theme={theme} className="w-full h-full" />
+        </span>
+      )}
+
+      {/* Empty legal move dot */}
+      {isLegalMove && !isCaptureTarget && !obstacle && (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute z-30 w-[30%] h-[30%] rounded-full bg-emerald-400/90 ring-2 ring-emerald-950/60 shadow-sm"
         />
       )}
 
-      {/* Legal capture outer ring */}
-      {isCaptureTarget && (
+      {/* Legal capture / emerald target outer ring */}
+      {isCaptureTarget && !obstacle && (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute inset-[6%] z-30 rounded-full border-[4px] sm:border-[5px] md:border-[6px] border-emerald-400/95 shadow-[0_0_0_1.5px_rgba(6,78,59,0.72),inset_0_0_0_1px_rgba(6,78,59,0.5)]"
