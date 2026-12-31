@@ -1,197 +1,292 @@
-import { colorLabel, drawReasonLabel, type GameSnapshot, type ThemeMode } from '../lib/chessEngine'
+import { BOT_LADDER, type FreePlayOpponent } from '../lib/bots'
+import type { GameSnapshot, ThemeMode } from '../lib/chessEngine'
+import type { CoachHint } from '../lib/coachHints'
+import {
+  BOT_TIER_COPY,
+  COLOR_LABELS_I18N,
+  UI_COPY,
+  coachHintMessage,
+  drawReasonI18n,
+  type BilingualText,
+  type LanguageMode,
+} from '../lib/i18n'
+import type { BotTierId } from '../lib/progressStorage'
+import { BiText, SpeakButton } from './BilingualUi'
+import { EmeraldSvg } from './DojoSprites'
 
 interface FreePlayPanelProps {
   snapshot: GameSnapshot
   theme: ThemeMode
+  lang: LanguageMode
+  muted: boolean
   dangerVision: boolean
-  variant: 'sidebar' | 'bottom-strip'
+  opponent: FreePlayOpponent
+  aiThinking: boolean
+  badges: readonly BotTierId[]
+  coachHint: CoachHint | null
+  onOpponentChange: (opponent: FreePlayOpponent) => void
   onToggleDangerVision: () => void
+  onHint: () => void
   onUndo: () => void
   onReset: () => void
 }
 
-function getStatusText(snapshot: GameSnapshot): { label: string; isAlert: boolean } {
+function pickaxeEmoji(icon: 'wood' | 'stone' | 'iron' | 'diamond'): string {
+  switch (icon) {
+    case 'wood':
+      return '🪵'
+    case 'stone':
+      return '🪨'
+    case 'iron':
+      return '⚒️'
+    case 'diamond':
+      return '💎'
+  }
+}
+
+function getStatusText(
+  snapshot: GameSnapshot,
+  opponent: FreePlayOpponent,
+  aiThinking: boolean,
+): { label: BilingualText; isAlert: boolean } {
   const { outcome, turn, inCheck } = snapshot
   if (outcome.status === 'checkmate') {
-    return { label: `Checkmate · ${colorLabel(outcome.winner)} wins`, isAlert: true }
+    if (opponent !== 'local' && outcome.winner === 'w') {
+      return { label: UI_COPY.checkmateWinLouis, isAlert: true }
+    }
+    const color = COLOR_LABELS_I18N[outcome.winner]
+    return {
+      label: {
+        en: `Checkmate · ${color.en} wins`,
+        ja: `チェックメイト・${color.ja}の{勝|か}ち`,
+      },
+      isAlert: true,
+    }
   }
   if (outcome.status === 'stalemate') {
-    return { label: 'Stalemate · Draw', isAlert: true }
+    return { label: UI_COPY.stalemateTitle, isAlert: true }
   }
   if (outcome.status === 'draw') {
-    return { label: `Draw · ${drawReasonLabel(outcome.reason)}`, isAlert: false }
+    const reason = drawReasonI18n(outcome.reason)
+    return {
+      label: { en: `Draw · ${reason.en}`, ja: `ひきわけ・${reason.ja}` },
+      isAlert: false,
+    }
+  }
+  if (aiThinking && opponent !== 'local') {
+    const botName = BOT_TIER_COPY[opponent].name
+    return {
+      label: {
+        en: `${botName.en} ${UI_COPY.botThinking.en}`,
+        ja: `${botName.ja}が${UI_COPY.botThinking.ja}`,
+      },
+      isAlert: false,
+    }
   }
   if (inCheck) {
-    return { label: `${colorLabel(turn)} in Check!`, isAlert: true }
+    if (opponent !== 'local' && turn === 'w') {
+      return {
+        label: { en: 'Louis, your King is in Check!', ja: '{琉偉|ルイ}、キングがチェックだよ！' },
+        isAlert: true,
+      }
+    }
+    const color = COLOR_LABELS_I18N[turn]
+    return {
+      label: { en: `${color.en} in Check!`, ja: `${color.ja}がチェック！` },
+      isAlert: true,
+    }
   }
-  return { label: `${colorLabel(turn)} to move`, isAlert: false }
+  if (opponent !== 'local' && turn === 'w') {
+    return { label: UI_COPY.louisTurnWhite, isAlert: false }
+  }
+  const color = COLOR_LABELS_I18N[turn]
+  return {
+    label: { en: `${color.en} to move`, ja: `${color.ja}のばん` },
+    isAlert: false,
+  }
 }
 
 export function FreePlayPanel({
   snapshot,
   theme,
+  lang,
+  muted,
   dangerVision,
-  variant,
+  opponent,
+  aiThinking,
+  badges,
+  coachHint,
+  onOpponentChange,
   onToggleDangerVision,
+  onHint,
   onUndo,
   onReset,
 }: FreePlayPanelProps) {
-  const status = getStatusText(snapshot)
+  const status = getStatusText(snapshot, opponent, aiThinking)
   const fullMoveNumber = Math.floor(snapshot.moveCount / 2) + 1
 
-  if (variant === 'bottom-strip') {
-    return (
-      <div className="w-full max-w-lg side-panel px-2.5 py-1.5 flex items-center justify-between gap-1.5 shrink-0">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span
-            aria-hidden="true"
-            className={[
-              'inline-block w-2.5 h-2.5 border shrink-0',
-              theme === 'blocky' ? 'rounded-[2px]' : 'rounded-full',
-              snapshot.turn === 'w'
-                ? 'bg-[#fffdf8] border-[#1f1b18]'
-                : 'bg-[#262320] border-[#11100e]',
-            ].join(' ')}
-          />
-          <span className="text-[11px] font-bold truncate">{status.label}</span>
-        </div>
+  const hintText = coachHint
+    ? coachHintMessage(
+        coachHint.kind,
+        coachHint.highlightSquare,
+        coachHint.targetSquare,
+        coachHint.pieceType,
+      )
+    : null
 
-        <div className="flex items-center gap-1 shrink-0">
+  return (
+    <section className="side-panel p-4 flex flex-col gap-3 w-full">
+      <div className="flex items-start justify-between gap-2 flex-wrap">
+        <h2 className="brand-heading text-xl sm:text-2xl font-extrabold">
+          <BiText text={UI_COPY.freePlayTitle} lang={lang} />
+        </h2>
+        <SpeakButton text={UI_COPY.freePlayRule} lang={lang} muted={muted} compact />
+      </div>
+
+      <p className="text-base font-medium leading-snug opacity-90">
+        <BiText text={UI_COPY.freePlayRule} lang={lang} />
+      </p>
+
+      {/* Turn Status */}
+      <div
+        className={[
+          'flex items-center justify-center gap-2 px-3 py-2.5 text-base font-extrabold border-2 rounded-lg text-center',
+          status.isAlert
+            ? 'bg-red-600/15 border-red-600/50 text-red-950'
+            : 'bg-black/5 border-black/15',
+        ].join(' ')}
+      >
+        <span
+          aria-hidden="true"
+          className={[
+            'inline-block w-3.5 h-3.5 border shrink-0',
+            theme === 'blocky' ? 'rounded-[2px]' : 'rounded-full',
+            snapshot.turn === 'w'
+              ? 'bg-[#fffdf8] border-[#1f1b18]'
+              : 'bg-[#262320] border-[#11100e]',
+          ].join(' ')}
+        />
+        <BiText text={status.label} lang={lang} layout="compact" />
+        <span className="opacity-65 font-bold tabular-nums text-sm">· M{fullMoveNumber}</span>
+      </div>
+
+      {/* Coach Hint Banner */}
+      {hintText && (
+        <div
+          role="status"
+          className="rounded-lg border-2 p-3 bg-sky-100 border-sky-700/60 text-sky-950 flex flex-col gap-1.5"
+        >
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-sm font-extrabold uppercase tracking-wide">
+              <BiText text={UI_COPY.coachTitle} lang={lang} layout="inline" />
+            </span>
+            <SpeakButton text={hintText} lang={lang} muted={muted} compact />
+          </div>
+          <p className="text-base font-semibold leading-snug">
+            <BiText text={hintText} lang={lang} />
+          </p>
+        </div>
+      )}
+
+      {/* Primary Action Buttons */}
+      <div className="flex flex-col gap-2">
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={onHint}
+            className="control-btn flex flex-col items-center justify-center px-2.5 text-sm sm:text-base font-extrabold cursor-pointer bg-amber-100 border-amber-700/70 text-amber-950"
+          >
+            <BiText text={UI_COPY.hint} lang={lang} layout="compact" />
+          </button>
           <button
             type="button"
             aria-pressed={dangerVision}
             onClick={onToggleDangerVision}
-            className="control-btn control-btn-danger px-2 text-[11px] font-bold cursor-pointer whitespace-nowrap"
+            className="control-btn control-btn-danger flex flex-col items-center justify-center px-2.5 text-sm sm:text-base font-bold cursor-pointer"
           >
-            Danger{dangerVision ? ` (${snapshot.dangerSquares.size})` : ''}
+            <BiText text={UI_COPY.dangerVision} lang={lang} layout="compact" />
+            {dangerVision && (
+              <span className="text-xs tabular-nums">({snapshot.dangerSquares.size})</span>
+            )}
           </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={onUndo}
             disabled={!snapshot.canUndo}
-            className="control-btn px-2 text-[11px] font-bold cursor-pointer whitespace-nowrap"
+            className="control-btn flex flex-col items-center justify-center px-2.5 text-sm sm:text-base font-bold cursor-pointer"
           >
-            Undo
+            <BiText text={UI_COPY.undo} lang={lang} layout="compact" />
           </button>
+
           <button
             type="button"
             onClick={onReset}
-            className="control-btn px-2 text-[11px] font-bold cursor-pointer whitespace-nowrap"
+            className="control-btn flex flex-col items-center justify-center px-2.5 text-sm sm:text-base font-bold cursor-pointer"
           >
-            New
+            <BiText text={UI_COPY.newGame} lang={lang} layout="compact" />
           </button>
         </div>
       </div>
-    )
-  }
 
-  return (
-    <aside className="hidden md:flex flex-col gap-2.5 w-64 lg:w-76 shrink-0">
-      <section className="side-panel p-3 flex flex-col gap-2.5">
-        <div>
-          <h2 className="brand-heading text-sm font-bold">Free Play</h2>
-          <p className="text-[11px] opacity-80 mt-0.5 leading-snug">
-            Standard pass-and-play chess. Your match stays saved when you switch tabs.
-          </p>
-        </div>
+      {/* Opponent Selector: 2-Player + 4-Tier Bot Ladder */}
+      <div className="border-t border-black/15 pt-3 flex flex-col gap-2">
+        <h3 className="text-sm font-extrabold uppercase tracking-wide opacity-80">
+          <BiText text={UI_COPY.opponentLabel} lang={lang} layout="inline" />
+        </h3>
 
-        <div
-          className={[
-            'flex items-center justify-center gap-2 px-3 py-2 text-xs font-extrabold border',
-            theme === 'blocky' ? 'rounded-md' : 'rounded-full',
-            status.isAlert
-              ? 'bg-red-600/15 border-red-600/50 text-red-900'
-              : 'bg-black/5 border-black/15',
-          ].join(' ')}
+        <button
+          type="button"
+          aria-pressed={opponent === 'local'}
+          onClick={() => onOpponentChange('local')}
+          className="control-btn w-full px-3 py-2 flex items-center justify-between text-left cursor-pointer"
         >
-          <span
-            aria-hidden="true"
-            className={[
-              'inline-block w-2.5 h-2.5 border shrink-0',
-              theme === 'blocky' ? 'rounded-[2px]' : 'rounded-full',
-              snapshot.turn === 'w'
-                ? 'bg-[#fffdf8] border-[#1f1b18]'
-                : 'bg-[#262320] border-[#11100e]',
-            ].join(' ')}
-          />
-          <span>{status.label}</span>
-          <span className="opacity-60 font-semibold tabular-nums">· M{fullMoveNumber}</span>
-        </div>
+          <span className="text-sm sm:text-base font-extrabold">
+            👥 <BiText text={UI_COPY.twoPlayer} lang={lang} layout="inline" />
+          </span>
+        </button>
 
-        <div className="flex flex-col gap-1.5 pt-0.5">
-          <button
-            type="button"
-            aria-pressed={dangerVision}
-            onClick={onToggleDangerVision}
-            className="control-btn control-btn-danger w-full flex items-center justify-center gap-1.5 px-3 text-xs font-bold cursor-pointer"
-          >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 20 20"
-              className="w-4 h-4 shrink-0"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M1.5 10s3-5.5 8.5-5.5S18.5 10 18.5 10s-3 5.5-8.5 5.5S1.5 10 1.5 10z" />
-              <circle cx="10" cy="10" r="2.5" />
-            </svg>
-            <span>Danger Vision</span>
-            {dangerVision && (
-              <span className="tabular-nums opacity-90">({snapshot.dangerSquares.size})</span>
-            )}
-          </button>
-
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={onUndo}
-              disabled={!snapshot.canUndo}
-              className="control-btn flex items-center justify-center gap-1 px-2 text-xs font-bold cursor-pointer"
-              aria-label="Time-Turn: undo last move"
-            >
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 20 20"
-                className="w-3.5 h-3.5 shrink-0"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+        <div className="grid grid-cols-1 gap-1.5">
+          {BOT_LADDER.map((bot) => {
+            const copy = BOT_TIER_COPY[bot.id]
+            const earned = badges.includes(bot.id)
+            const isSelected = opponent === bot.id
+            return (
+              <button
+                key={bot.id}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => onOpponentChange(bot.id)}
+                className="control-btn w-full px-3 py-2 flex items-center gap-2.5 text-left cursor-pointer"
               >
-                <path d="M4 8h9a4 4 0 1 1 0 8H9" />
-                <path d="M7 5L4 8l3 3" />
-              </svg>
-              <span>Time-Turn</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onReset}
-              className="control-btn flex items-center justify-center gap-1 px-2 text-xs font-bold cursor-pointer"
-              aria-label="New Game: reset board"
-            >
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 20 20"
-                className="w-3.5 h-3.5 shrink-0"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M16 10a6 6 0 1 1-1.76-4.24" />
-                <path d="M16 3v4h-4" />
-              </svg>
-              <span>New Game</span>
-            </button>
-          </div>
+                <span aria-hidden="true" className="text-xl shrink-0">
+                  {pickaxeEmoji(bot.badgeIcon)}
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-sm sm:text-base font-extrabold leading-tight">
+                    T{bot.tier}: <BiText text={copy.name} lang={lang} layout="inline" />
+                  </span>
+                  <span className="block text-xs sm:text-sm opacity-85 mt-0.5 leading-snug">
+                    <BiText text={copy.description} lang={lang} layout="compact" className="items-start" />
+                  </span>
+                </span>
+                <span className="flex flex-col items-end gap-0.5 shrink-0">
+                  <span className="flex items-center gap-1 text-sm font-extrabold tabular-nums">
+                    <EmeraldSvg theme={theme} className="w-4 h-4" />+{bot.rewardEmeralds}
+                  </span>
+                  {earned && (
+                    <span className="text-xs font-extrabold px-1.5 py-0.5 rounded bg-amber-300/80 text-amber-950">
+                      ✓
+                    </span>
+                  )}
+                </span>
+              </button>
+            )
+          })}
         </div>
-      </section>
-    </aside>
+      </div>
+    </section>
   )
 }

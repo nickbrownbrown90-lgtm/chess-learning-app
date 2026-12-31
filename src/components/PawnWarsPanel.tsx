@@ -1,8 +1,19 @@
 import type { ThemeMode } from '../lib/chessEngine'
+import type { CoachHint } from '../lib/coachHints'
+import {
+  COLOR_LABELS_I18N,
+  UI_COPY,
+  coachHintMessage,
+  pawnWarsReasonI18n,
+  type BilingualText,
+  type LanguageMode,
+} from '../lib/i18n'
 import { PAWN_WARS_WIN_EMERALDS } from '../lib/progressStorage'
-import { pawnWarsReasonLabel, type PawnWarsPlayMode, type PawnWarsState } from '../lib/pawnWarsEngine'
+import type { PawnWarsPlayMode, PawnWarsState } from '../lib/pawnWarsEngine'
+import { BiText, SpeakButton } from './BilingualUi'
 import { EmeraldSvg } from './DojoSprites'
 import { Piece } from './Piece'
+import { PieceMoveDiagram } from './PieceMoveDiagram'
 
 interface PawnWarsPanelProps {
   state: PawnWarsState
@@ -12,9 +23,12 @@ interface PawnWarsPanelProps {
   dangerCount: number
   pawnWarsWins: number
   theme: ThemeMode
-  variant: 'sidebar' | 'top-strip' | 'bottom-strip'
+  lang: LanguageMode
+  muted: boolean
+  coachHint: CoachHint | null
   onPlayModeChange: (mode: PawnWarsPlayMode) => void
   onToggleDangerVision: () => void
+  onHint: () => void
   onUndo: () => void
   onReset: () => void
 }
@@ -23,35 +37,43 @@ function getStatusText(
   state: PawnWarsState,
   playMode: PawnWarsPlayMode,
   aiThinking: boolean,
-): { label: string; isAlert: boolean } {
+): { label: BilingualText; isAlert: boolean } {
   if (state.outcome.status === 'win') {
-    const winnerLabel =
-      playMode === 'bot'
-        ? state.outcome.winner === 'w'
-          ? 'You Win!'
-          : 'Zombie Wins'
-        : state.outcome.winner === 'w'
-          ? 'White Wins!'
-          : 'Black Wins!'
+    const reason = pawnWarsReasonI18n(state.outcome.reason)
+    if (playMode === 'bot') {
+      const winner =
+        state.outcome.winner === 'w'
+          ? UI_COPY.pawnWarsWinLouis
+          : UI_COPY.pawnWarsLoseBot
+      return {
+        label: { en: `${winner.en} · ${reason.en}`, ja: `${winner.ja}・${reason.ja}` },
+        isAlert: true,
+      }
+    }
+    const color = COLOR_LABELS_I18N[state.outcome.winner]
     return {
-      label: `${winnerLabel} · ${pawnWarsReasonLabel(state.outcome.reason)}`,
+      label: { en: `${color.en} Wins! · ${reason.en}`, ja: `${color.ja}の{勝|か}ち！・${reason.ja}` },
       isAlert: true,
     }
   }
   if (state.outcome.status === 'draw') {
-    return { label: 'Draw · Equal Pawns', isAlert: false }
+    return { label: UI_COPY.pawnWarsDrawTitle, isAlert: false }
   }
   if (aiThinking) {
-    return { label: 'Zombie thinking...', isAlert: false }
+    return { label: UI_COPY.zombieThinking, isAlert: false }
   }
   if (playMode === 'bot') {
     return {
-      label: state.turn === 'w' ? 'Your Turn (White)' : 'Zombie Turn (Black)',
+      label:
+        state.turn === 'w'
+          ? UI_COPY.louisTurnWhite
+          : { en: 'Zombie Turn (Black)', ja: 'ゾンビのばん（くろ）' },
       isAlert: false,
     }
   }
+  const turnColor = COLOR_LABELS_I18N[state.turn]
   return {
-    label: state.turn === 'w' ? 'White to move' : 'Black to move',
+    label: { en: `${turnColor.en} to move`, ja: `${turnColor.ja}のばん` },
     isAlert: false,
   }
 }
@@ -64,242 +86,187 @@ export function PawnWarsPanel({
   dangerCount,
   pawnWarsWins,
   theme,
-  variant,
+  lang,
+  muted,
+  coachHint,
   onPlayModeChange,
   onToggleDangerVision,
+  onHint,
   onUndo,
   onReset,
 }: PawnWarsPanelProps) {
   const status = getStatusText(state, playMode, aiThinking)
   const canUndo = state.history.length > 0
-  const segmentedRadius = theme === 'blocky' ? '8px' : '11px'
+  const segmentedRadius = theme === 'blocky' ? '10px' : '12px'
 
-  if (variant === 'top-strip') {
-    return (
-      <div className="w-full max-w-lg flex items-center justify-between gap-2 shrink-0">
-        <div
-          role="group"
-          aria-label="Pawn Wars opponent"
-          className="flex items-center gap-0.5 p-0.5 border border-black/20 bg-black/5 shrink-0"
-          style={{ borderRadius: segmentedRadius }}
+  const hintText = coachHint
+    ? coachHintMessage(
+        coachHint.kind,
+        coachHint.highlightSquare,
+        coachHint.targetSquare,
+        coachHint.pieceType,
+      )
+    : null
+
+  return (
+    <section className="side-panel p-4 flex flex-col gap-3 w-full">
+      <div className="flex items-start justify-between gap-2 flex-wrap">
+        <h2 className="brand-heading text-xl sm:text-2xl font-extrabold">
+          <BiText text={UI_COPY.pawnWarsTitle} lang={lang} />
+        </h2>
+        <SpeakButton text={UI_COPY.pawnWarsRule} lang={lang} muted={muted} compact />
+      </div>
+
+      {/* Prominent Rule Card with Pawn Diagram */}
+      <div className="flex items-start gap-3">
+        <PieceMoveDiagram pieceType="p" theme={theme} className="w-20 sm:w-24" />
+        <div className="flex-1 min-w-0 flex flex-col gap-1">
+          <p className="text-base font-bold leading-snug">
+            <BiText text={UI_COPY.pawnWarsRule} lang={lang} />
+          </p>
+          <p className="text-sm font-medium opacity-80">
+            <BiText text={UI_COPY.pawnDiagramNote} lang={lang} />
+          </p>
+        </div>
+      </div>
+
+      {/* vs. Bot / 2-Player toggle */}
+      <div
+        role="group"
+        aria-label="Pawn Wars opponent"
+        className="grid grid-cols-2 gap-1 p-1 border border-black/20 bg-black/5"
+        style={{ borderRadius: segmentedRadius }}
+      >
+        <button
+          type="button"
+          aria-pressed={playMode === 'bot'}
+          onClick={() => onPlayModeChange('bot')}
+          className="control-btn border-0 px-2.5 text-sm sm:text-base font-bold cursor-pointer"
         >
-          <button
-            type="button"
-            aria-pressed={playMode === 'bot'}
-            onClick={() => onPlayModeChange('bot')}
-            className="control-btn nav-btn border-0 px-2.5 text-[11px] font-bold cursor-pointer whitespace-nowrap"
-          >
-            vs. Bot
-          </button>
-          <button
-            type="button"
-            aria-pressed={playMode === 'local'}
-            onClick={() => onPlayModeChange('local')}
-            className="control-btn nav-btn border-0 px-2.5 text-[11px] font-bold cursor-pointer whitespace-nowrap"
-          >
-            2-Player
-          </button>
+          <BiText text={UI_COPY.vsBot} lang={lang} layout="compact" />
+        </button>
+        <button
+          type="button"
+          aria-pressed={playMode === 'local'}
+          onClick={() => onPlayModeChange('local')}
+          className="control-btn border-0 px-2.5 text-sm sm:text-base font-bold cursor-pointer"
+        >
+          <BiText text={UI_COPY.twoPlayer} lang={lang} layout="compact" />
+        </button>
+      </div>
+
+      {/* Turn Status */}
+      <div
+        className={[
+          'px-3 py-2.5 text-base font-extrabold text-center border-2 rounded-lg',
+          status.isAlert
+            ? 'bg-emerald-100 border-emerald-700/50 text-emerald-950'
+            : 'bg-black/5 border-black/15',
+        ].join(' ')}
+      >
+        <BiText text={status.label} lang={lang} layout="compact" />
+      </div>
+
+      {/* Live Pawn Counts */}
+      <div className="grid grid-cols-2 gap-2">
+        <div className="stat-chip py-2 px-2.5 flex flex-col items-center gap-0.5">
+          <div className="flex items-center gap-1.5">
+            <Piece type="p" color="w" theme={theme} className="w-7 h-7" />
+            <span className="text-xl font-extrabold tabular-nums">{state.whiteCount}</span>
+          </div>
+          <span className="text-sm font-bold opacity-85 text-center">
+            <BiText
+              text={playMode === 'bot' ? UI_COPY.louisWhite : COLOR_LABELS_I18N.w}
+              lang={lang}
+              layout="compact"
+            />
+          </span>
         </div>
 
-        <div className="side-panel px-2.5 py-1 flex items-center gap-2 text-xs font-extrabold tabular-nums">
-          <span className="flex items-center gap-1">
-            <Piece type="p" color="w" theme={theme} className="w-4 h-4" />
-            {state.whiteCount}
-          </span>
-          <span className="opacity-50">vs</span>
-          <span className="flex items-center gap-1">
-            <Piece type="p" color="b" theme={theme} className="w-4 h-4" />
-            {state.blackCount}
+        <div className="stat-chip py-2 px-2.5 flex flex-col items-center gap-0.5">
+          <div className="flex items-center gap-1.5">
+            <Piece type="p" color="b" theme={theme} className="w-7 h-7" />
+            <span className="text-xl font-extrabold tabular-nums">{state.blackCount}</span>
+          </div>
+          <span className="text-sm font-bold opacity-85 text-center">
+            <BiText
+              text={playMode === 'bot' ? UI_COPY.botBlack : COLOR_LABELS_I18N.b}
+              lang={lang}
+              layout="compact"
+            />
           </span>
         </div>
       </div>
-    )
-  }
 
-  if (variant === 'bottom-strip') {
-    return (
-      <div className="w-full max-w-lg side-panel px-2.5 py-1.5 flex items-center justify-between gap-1.5 shrink-0">
-        <span className="text-[11px] font-bold truncate min-w-0">{status.label}</span>
-        <div className="flex items-center gap-1 shrink-0">
+      {playMode === 'bot' && (
+        <div className="stat-chip px-3 py-2 flex items-center justify-between text-sm sm:text-base font-bold flex-wrap gap-2">
+          <span className="flex items-center gap-1.5">
+            <EmeraldSvg theme={theme} className="w-5 h-5" />
+            +{PAWN_WARS_WIN_EMERALDS}
+          </span>
+          <span className="tabular-nums opacity-85">
+            <BiText text={UI_COPY.winsLabel} lang={lang} layout="inline" />: {pawnWarsWins}
+          </span>
+        </div>
+      )}
+
+      {/* Coach Hint Banner */}
+      {hintText && (
+        <div
+          role="status"
+          className="rounded-lg border-2 p-3 bg-sky-100 border-sky-700/60 text-sky-950 flex flex-col gap-1.5"
+        >
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-sm font-extrabold uppercase tracking-wide">
+              <BiText text={UI_COPY.coachTitle} lang={lang} layout="inline" />
+            </span>
+            <SpeakButton text={hintText} lang={lang} muted={muted} compact />
+          </div>
+          <p className="text-base font-semibold leading-snug">
+            <BiText text={hintText} lang={lang} />
+          </p>
+        </div>
+      )}
+
+      {/* Controls */}
+      <div className="flex flex-col gap-2">
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={onHint}
+            className="control-btn flex flex-col items-center justify-center px-2.5 text-sm sm:text-base font-extrabold cursor-pointer bg-amber-100 border-amber-700/70 text-amber-950"
+          >
+            <BiText text={UI_COPY.hint} lang={lang} layout="compact" />
+          </button>
           <button
             type="button"
             aria-pressed={dangerVision}
             onClick={onToggleDangerVision}
-            className="control-btn control-btn-danger px-2 text-[11px] font-bold cursor-pointer whitespace-nowrap"
+            className="control-btn control-btn-danger flex flex-col items-center justify-center px-2.5 text-sm sm:text-base font-bold cursor-pointer"
           >
-            Danger{dangerVision ? ` (${dangerCount})` : ''}
+            <BiText text={UI_COPY.dangerVision} lang={lang} layout="compact" />
+            {dangerVision && <span className="text-xs tabular-nums">({dangerCount})</span>}
           </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={onUndo}
             disabled={!canUndo}
-            className="control-btn px-2 text-[11px] font-bold cursor-pointer whitespace-nowrap"
+            className="control-btn flex flex-col items-center justify-center px-2.5 text-sm sm:text-base font-bold cursor-pointer"
           >
-            Undo
+            <BiText text={UI_COPY.undo} lang={lang} layout="compact" />
           </button>
           <button
             type="button"
             onClick={onReset}
-            className="control-btn px-2 text-[11px] font-bold cursor-pointer whitespace-nowrap"
+            className="control-btn flex flex-col items-center justify-center px-2.5 text-sm sm:text-base font-bold cursor-pointer"
           >
-            Rematch
+            <BiText text={UI_COPY.rematch} lang={lang} layout="compact" />
           </button>
         </div>
       </div>
-    )
-  }
-
-  return (
-    <aside className="hidden md:flex flex-col gap-2.5 w-64 lg:w-76 shrink-0">
-      <section className="side-panel p-3 flex flex-col gap-2.5">
-        <div>
-          <h2 className="brand-heading text-sm font-bold">Pawn Wars</h2>
-          <p className="text-[11px] opacity-80 mt-0.5 leading-snug">
-            Reach the far row first, capture every pawn, or finish with more pawns!
-          </p>
-        </div>
-
-        {/* vs. Bot / 2-Player toggle */}
-        <div
-          role="group"
-          aria-label="Pawn Wars opponent"
-          className="grid grid-cols-2 gap-0.5 p-0.5 border border-black/20 bg-black/5"
-          style={{ borderRadius: segmentedRadius }}
-        >
-          <button
-            type="button"
-            aria-pressed={playMode === 'bot'}
-            onClick={() => onPlayModeChange('bot')}
-            className="control-btn border-0 px-2 text-xs font-bold cursor-pointer"
-          >
-            vs. Bot
-          </button>
-          <button
-            type="button"
-            aria-pressed={playMode === 'local'}
-            onClick={() => onPlayModeChange('local')}
-            className="control-btn border-0 px-2 text-xs font-bold cursor-pointer"
-          >
-            2-Player
-          </button>
-        </div>
-
-        {/* Turn Status */}
-        <div
-          className={[
-            'px-2.5 py-2 text-xs font-extrabold text-center border',
-            theme === 'blocky' ? 'rounded-md' : 'rounded-full',
-            status.isAlert
-              ? 'bg-emerald-100 border-emerald-700/50 text-emerald-950'
-              : 'bg-black/5 border-black/15',
-          ].join(' ')}
-        >
-          {status.label}
-        </div>
-
-        {/* Live Pawn Counts */}
-        <div className="grid grid-cols-2 gap-2">
-          <div className="stat-chip py-2 px-2 flex flex-col items-center gap-0.5">
-            <div className="flex items-center gap-1.5">
-              <Piece type="p" color="w" theme={theme} className="w-6 h-6" />
-              <span className="text-lg font-extrabold tabular-nums">{state.whiteCount}</span>
-            </div>
-            <span className="text-[10px] font-bold uppercase tracking-wide opacity-75">
-              {playMode === 'bot' ? 'You (White)' : 'White'}
-            </span>
-          </div>
-
-          <div className="stat-chip py-2 px-2 flex flex-col items-center gap-0.5">
-            <div className="flex items-center gap-1.5">
-              <Piece type="p" color="b" theme={theme} className="w-6 h-6" />
-              <span className="text-lg font-extrabold tabular-nums">{state.blackCount}</span>
-            </div>
-            <span className="text-[10px] font-bold uppercase tracking-wide opacity-75">
-              {playMode === 'bot' ? 'Bot (Black)' : 'Black'}
-            </span>
-          </div>
-        </div>
-
-        {playMode === 'bot' && (
-          <div className="stat-chip px-2.5 py-1.5 flex items-center justify-between text-[11px] font-bold">
-            <span className="flex items-center gap-1">
-              <EmeraldSvg theme={theme} className="w-4 h-4" />
-              +{PAWN_WARS_WIN_EMERALDS} per Bot win
-            </span>
-            <span className="tabular-nums opacity-80">Wins: {pawnWarsWins}</span>
-          </div>
-        )}
-
-        {/* Controls */}
-        <div className="flex flex-col gap-1.5 pt-0.5">
-          <button
-            type="button"
-            aria-pressed={dangerVision}
-            onClick={onToggleDangerVision}
-            className="control-btn control-btn-danger w-full flex items-center justify-center gap-1.5 px-3 text-xs font-bold cursor-pointer"
-          >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 20 20"
-              className="w-4 h-4 shrink-0"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M1.5 10s3-5.5 8.5-5.5S18.5 10 18.5 10s-3 5.5-8.5 5.5S1.5 10 1.5 10z" />
-              <circle cx="10" cy="10" r="2.5" />
-            </svg>
-            <span>Danger Vision</span>
-            {dangerVision && <span className="tabular-nums opacity-90">({dangerCount})</span>}
-          </button>
-
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={onUndo}
-              disabled={!canUndo}
-              className="control-btn flex items-center justify-center gap-1 px-2 text-xs font-bold cursor-pointer"
-            >
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 20 20"
-                className="w-3.5 h-3.5 shrink-0"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M4 8h9a4 4 0 1 1 0 8H9" />
-                <path d="M7 5L4 8l3 3" />
-              </svg>
-              <span>Time-Turn</span>
-            </button>
-            <button
-              type="button"
-              onClick={onReset}
-              className="control-btn flex items-center justify-center gap-1 px-2 text-xs font-bold cursor-pointer"
-            >
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 20 20"
-                className="w-3.5 h-3.5 shrink-0"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M16 10a6 6 0 1 1-1.76-4.24" />
-                <path d="M16 3v4h-4" />
-              </svg>
-              <span>Rematch</span>
-            </button>
-          </div>
-        </div>
-      </section>
-    </aside>
+    </section>
   )
 }

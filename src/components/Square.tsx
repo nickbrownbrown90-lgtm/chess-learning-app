@@ -16,8 +16,12 @@ interface SquareProps {
   hasEmerald?: boolean
   obstacle?: ObstacleKind | null
   isZombieDummy?: boolean
+  isGuardian?: boolean
   isDiamondQueen?: boolean
   isPromotionBeacon?: boolean
+  isSafetyPortal?: boolean
+  isHintTarget?: boolean
+  isNudging?: boolean
   onSelect: (square: SquareName) => void
 }
 
@@ -33,8 +37,12 @@ export function Square({
   hasEmerald = false,
   obstacle = null,
   isZombieDummy = false,
+  isGuardian = false,
   isDiamondQueen = false,
   isPromotionBeacon = false,
+  isSafetyPortal = false,
+  isHintTarget = false,
+  isNudging = false,
   onSelect,
 }: SquareProps) {
   const { square, isLight, piece } = data
@@ -48,6 +56,8 @@ export function Square({
     labelParts.push('White Diamond Queen')
   } else if (isZombieDummy) {
     labelParts.push('Zombie pawn dummy')
+  } else if (isGuardian && piece) {
+    labelParts.push(`Enemy guardian ${PIECE_NAMES[piece.type]}`)
   } else if (piece) {
     labelParts.push(`${colorLabel(piece.color)} ${PIECE_NAMES[piece.type]}`)
   } else {
@@ -60,8 +70,14 @@ export function Square({
   if (isPromotionBeacon && !isDiamondQueen) {
     labelParts.push('promotion goal')
   }
+  if (isSafetyPortal) {
+    labelParts.push('safety portal goal')
+  }
   if (isSelected) {
     labelParts.push('selected')
+  }
+  if (isHintTarget) {
+    labelParts.push('recommended hint square')
   }
   if (isCaptureTarget) {
     labelParts.push('capture target')
@@ -72,7 +88,7 @@ export function Square({
     labelParts.push('in check')
   }
   if (showDanger) {
-    labelParts.push('attacked square')
+    labelParts.push('attacked danger square')
   }
 
   const isBlockedObstacle = obstacle !== null
@@ -84,15 +100,12 @@ export function Square({
       aria-label={labelParts.join(', ')}
       aria-pressed={isSelected}
       aria-disabled={isBlockedObstacle || undefined}
-      onClick={() => {
-        if (!isBlockedObstacle) {
-          onSelect(square)
-        }
-      }}
+      onClick={() => onSelect(square)}
       className={[
         'square-tile flex items-center justify-center w-full h-full overflow-hidden select-none',
         isBlockedObstacle ? 'cursor-not-allowed' : 'cursor-pointer',
         isLight ? 'square-tile-light' : 'square-tile-dark',
+        isNudging ? 'square-nudge-shake' : '',
       ].join(' ')}
     >
       {/* Non-traversable obstacle tile (Lava / Cobblestone) */}
@@ -104,10 +117,25 @@ export function Square({
           aria-hidden="true"
           className="promotion-beacon pointer-events-none absolute inset-0 z-[6] flex items-center justify-center"
         >
-          <span className="w-[72%] h-[72%] rounded-md border-2 border-dashed border-cyan-300/90 flex items-center justify-center">
-            <span className="text-[10px] sm:text-xs font-black tracking-tight text-cyan-50 drop-shadow-[0_1px_2px_rgba(8,51,68,0.95)]">
+          <span className="w-[74%] h-[74%] rounded-md border-2 border-dashed border-cyan-300/95 flex items-center justify-center">
+            <span className="text-sm sm:text-base font-black tracking-tight text-cyan-50 drop-shadow-[0_1px_2px_rgba(8,51,68,0.95)]">
               ★
             </span>
+          </span>
+        </span>
+      )}
+
+      {/* Safety Portal beacon (Level 6 Escape the Lava) */}
+      {isSafetyPortal && (
+        <span
+          aria-hidden="true"
+          className="portal-beacon pointer-events-none absolute inset-0 z-[6] flex items-center justify-center"
+        >
+          <span className="w-[78%] h-[78%] rounded-xl border-[3px] border-emerald-200 flex items-center justify-center bg-emerald-500/25">
+            <svg viewBox="0 0 24 24" className="w-[72%] h-[72%] text-emerald-50 drop-shadow-[0_1px_3px_rgba(6,78,59,0.95)]" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="8" strokeDasharray="4 3" />
+              <path d="M12 8v8M8 12h8" />
+            </svg>
           </span>
         </span>
       )}
@@ -144,6 +172,14 @@ export function Square({
         />
       )}
 
+      {/* Smart Hint Target pulsing highlight */}
+      {isHintTarget && (
+        <span
+          aria-hidden="true"
+          className="hint-target-pulse pointer-events-none absolute inset-[3%] z-[35] rounded-md"
+        />
+      )}
+
       {/* Piece sprite (normal, Zombie dummy, or crafted Diamond Queen) */}
       {piece && !obstacle && (
         <span
@@ -164,6 +200,16 @@ export function Square({
               className="w-[82%] h-[82%]"
             />
           )}
+        </span>
+      )}
+
+      {/* Guardian warning badge for Level 6 enemy pieces creating Danger Vision rays */}
+      {isGuardian && !obstacle && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-[4%] left-[4%] z-[26] w-[30%] h-[30%] rounded-full bg-red-600 border-2 border-red-950 flex items-center justify-center text-[10px] font-black text-white shadow-sm"
+        >
+          !
         </span>
       )}
 

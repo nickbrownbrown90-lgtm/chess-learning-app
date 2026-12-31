@@ -1,7 +1,16 @@
 import { useEffect, useRef } from 'react'
 import type { ThemeMode } from '../lib/chessEngine'
+import {
+  COLOR_LABELS_I18N,
+  UI_COPY,
+  earnedEmeraldsText,
+  pawnWarsReasonI18n,
+  type BilingualText,
+  type LanguageMode,
+} from '../lib/i18n'
 import { PAWN_WARS_WIN_EMERALDS } from '../lib/progressStorage'
-import { pawnWarsReasonLabel, type PawnWarsPlayMode, type PawnWarsState } from '../lib/pawnWarsEngine'
+import type { PawnWarsPlayMode, PawnWarsState } from '../lib/pawnWarsEngine'
+import { BiText, SpeakButton } from './BilingualUi'
 import { EmeraldSvg } from './DojoSprites'
 import { Piece } from './Piece'
 
@@ -9,6 +18,8 @@ interface PawnWarsDialogProps {
   state: PawnWarsState
   playMode: PawnWarsPlayMode
   theme: ThemeMode
+  lang: LanguageMode
+  muted: boolean
   showDialog: boolean
   lastRewardEmeralds: number
   onRematch: () => void
@@ -20,6 +31,8 @@ export function PawnWarsDialog({
   state,
   playMode,
   theme,
+  lang,
+  muted,
   showDialog,
   lastRewardEmeralds,
   onRematch,
@@ -40,34 +53,47 @@ export function PawnWarsDialog({
     }
   }, [shouldOpen])
 
-  let title = ''
-  let subtitle = ''
+  let title: BilingualText = { en: '', ja: '' }
+  let subtitle: BilingualText = { en: '', ja: '' }
   let iconColor: 'w' | 'b' = 'w'
-  let primaryCta = 'Play Again'
+  let primaryCta: BilingualText = UI_COPY.playAgain
 
   if (state.outcome.status === 'win') {
     const { winner, reason } = state.outcome
     iconColor = winner
-    const reasonText = pawnWarsReasonLabel(reason)
+    const reasonText = pawnWarsReasonI18n(reason)
     if (playMode === 'bot') {
       if (winner === 'w') {
-        title = 'Victory!'
-        subtitle = `${reasonText} Your pawns conquered the board.`
-        primaryCta = 'Play Again'
+        title = UI_COPY.pawnWarsWinLouis
+        subtitle = {
+          en: `${reasonText.en} ${UI_COPY.pawnWarsWinSub.en}`,
+          ja: `${reasonText.ja} ${UI_COPY.pawnWarsWinSub.ja}`,
+        }
+        primaryCta = UI_COPY.playAgain
       } else {
-        title = 'Zombie Broke Through!'
-        subtitle = `${reasonText} Good match — try a new pawn rush!`
-        primaryCta = 'Try Again!'
+        title = UI_COPY.pawnWarsLoseBot
+        subtitle = {
+          en: `${reasonText.en} ${UI_COPY.pawnWarsLoseSub.en}`,
+          ja: `${reasonText.ja} ${UI_COPY.pawnWarsLoseSub.ja}`,
+        }
+        primaryCta = UI_COPY.tryAgain
       }
     } else {
-      title = winner === 'w' ? 'White Wins!' : 'Black Wins!'
+      const winColor = COLOR_LABELS_I18N[winner]
+      title = {
+        en: `${winColor.en} Wins!`,
+        ja: `${winColor.ja}の{勝|か}ち！`,
+      }
       subtitle = reasonText
-      primaryCta = 'Play Again'
+      primaryCta = UI_COPY.playAgain
     }
   } else if (state.outcome.status === 'draw') {
-    title = 'Draw — Even Battle!'
-    subtitle = `No moves left with ${state.whiteCount} pawns each.`
-    primaryCta = 'Rematch'
+    title = UI_COPY.pawnWarsDrawTitle
+    subtitle = {
+      en: `No moves left with ${state.whiteCount} pawns each.`,
+      ja: `{お互|たが}いポーン${state.whiteCount}{体|たい}でひきわけだよ。`,
+    }
+    primaryCta = UI_COPY.rematch
   }
 
   return (
@@ -88,50 +114,73 @@ export function PawnWarsDialog({
     >
       {isFinished && (
         <div className="p-6 flex flex-col items-center text-center gap-4">
-          <div className="w-14 h-14 flex items-center justify-center rounded-xl bg-black/5">
-            <Piece type="p" color={iconColor} theme={theme} className="w-12 h-12" />
+          <div className="w-16 h-16 flex items-center justify-center rounded-xl bg-black/5">
+            <Piece type="p" color={iconColor} theme={theme} className="w-14 h-14" />
           </div>
 
           <div>
-            <h1 id="pawnwars-dialog-title" className="brand-heading text-2xl font-bold">
-              {title}
+            <h1 id="pawnwars-dialog-title" className="brand-heading text-2xl sm:text-3xl font-extrabold">
+              <BiText text={title} lang={lang} />
             </h1>
-            <p className="text-sm mt-1.5 opacity-85">{subtitle}</p>
+            <p className="text-base sm:text-lg mt-2 opacity-90 font-semibold">
+              <BiText text={subtitle} lang={lang} />
+            </p>
           </div>
 
           {lastRewardEmeralds > 0 && (
-            <span className="stat-chip px-3 py-1.5 text-xs font-extrabold flex items-center gap-1.5 text-emerald-800 bg-emerald-100 border-emerald-700/40">
-              <EmeraldSvg theme={theme} className="w-4 h-4" />+{PAWN_WARS_WIN_EMERALDS} Emeralds!
+            <span className="stat-chip px-3.5 py-2 text-base font-extrabold flex items-center gap-2 text-emerald-900 bg-emerald-100 border-emerald-700/45">
+              <EmeraldSvg theme={theme} className="w-5 h-5" />
+              <BiText
+                text={earnedEmeraldsText(PAWN_WARS_WIN_EMERALDS)}
+                lang={lang}
+                layout="inline"
+              />
             </span>
           )}
 
-          <div className="text-xs font-bold opacity-80 tabular-nums">
-            Remaining pawns: White {state.whiteCount} · Black {state.blackCount}
+          <div className="text-base font-bold opacity-85 tabular-nums">
+            <BiText
+              lang={lang}
+              layout="inline"
+              text={{
+                en: `White ${state.whiteCount} · Black ${state.blackCount}`,
+                ja: `しろ ${state.whiteCount}・くろ ${state.blackCount}`,
+              }}
+            />
           </div>
 
-          <div className="flex flex-col w-full gap-2">
+          <SpeakButton
+            text={{
+              en: `${title.en} ${subtitle.en}`,
+              ja: `${title.ja} ${subtitle.ja}`,
+            }}
+            lang={lang}
+            muted={muted}
+          />
+
+          <div className="flex flex-col w-full gap-2.5">
             <button
               type="button"
               autoFocus
               onClick={onRematch}
-              className="control-btn control-btn-active w-full py-2.5 text-sm font-extrabold cursor-pointer"
+              className="control-btn control-btn-active w-full py-3 text-base sm:text-lg font-extrabold cursor-pointer"
             >
-              {primaryCta}
+              <BiText text={primaryCta} lang={lang} layout="inline" />
             </button>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={onUndo}
-                className="control-btn py-2 text-sm font-semibold cursor-pointer"
+                className="control-btn py-2.5 text-base font-bold cursor-pointer"
               >
-                Time-Turn
+                <BiText text={UI_COPY.undo} lang={lang} layout="compact" />
               </button>
               <button
                 type="button"
                 onClick={onDismiss}
-                className="control-btn py-2 text-sm font-semibold cursor-pointer"
+                className="control-btn py-2.5 text-base font-bold cursor-pointer"
               >
-                Inspect Board
+                <BiText text={UI_COPY.inspectBoard} lang={lang} layout="compact" />
               </button>
             </div>
           </div>

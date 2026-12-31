@@ -3,11 +3,13 @@ import type { Square as SquareName } from 'chess.js'
 import { Board, BoardCanvas } from './components/Board'
 import type { EmeraldBurstEvent } from './components/BoardEffects'
 import { DojoDialogs, type DojoClearSummary } from './components/DojoDialogs'
-import { DojoPanel } from './components/DojoPanel'
+import { DojoShelf } from './components/DojoPanel'
 import { FreePlayPanel } from './components/FreePlayPanel'
+import { MissionCard, type MissionCallout } from './components/MissionCard'
 import { PawnWarsDialog } from './components/PawnWarsDialog'
 import { PawnWarsPanel } from './components/PawnWarsPanel'
 import { TopNav, type AppMode } from './components/TopNav'
+import { chooseBotMove, type FreePlayOpponent } from './lib/bots'
 import {
   ChessEngine,
   PIECE_NAMES,
@@ -19,16 +21,32 @@ import {
   type ThemeMode,
 } from './lib/chessEngine'
 import {
+  getFreePlayCoachHint,
+  getPawnWarsCoachHint,
+  type CoachHint,
+} from './lib/coachHints'
+import {
   applyDojoMove,
   buildDojoBoardSquares,
   craftDiamondQueen,
   createDojoState,
+  getDojoHint,
   getDojoLegalMoves,
   getDojoLevel,
+  getGuardianSquareSet,
   getObstacleMap,
   undoDojoMove,
+  type DojoHint,
   type DojoState,
 } from './lib/dojoEngine'
+import {
+  DOJO_LEVEL_COPY,
+  EMERALD_CHEERS,
+  loadLanguageMode,
+  saveLanguageMode,
+  themeAnnouncement,
+  type LanguageMode,
+} from './lib/i18n'
 import {
   applyPawnWarsMove,
   buildPawnWarsBoardSquares,
@@ -41,25 +59,31 @@ import {
   type PawnWarsState,
 } from './lib/pawnWarsEngine'
 import {
+  BOT_WIN_EMERALDS,
   loadDojoProgress,
   recordDojoLevelCompletion,
+  recordFreePlayBotWin,
   recordPawnWarsBotWin,
   saveDojoProgress,
+  setUnlockAllDojo,
+  type BotTierId,
   type CraftChessDojoProgress,
   type DojoLevelId,
 } from './lib/progressStorage'
 import { sounds } from './lib/sounds'
+import { stopSpeech } from './lib/speech'
 
 const EMPTY_LEGAL_MOVES = new Map<SquareName, { isCapture: boolean }>()
 
 export default function App() {
   const [activeMode, setActiveMode] = useState<AppMode>('dojo')
   const [theme, setTheme] = useState<ThemeMode>('blocky')
+  const [lang, setLang] = useState<LanguageMode>(() => loadLanguageMode())
   const [dangerVision, setDangerVision] = useState(false)
   const [muted, setMuted] = useState(() => sounds.isMuted())
   const [progress, setProgress] = useState<CraftChessDojoProgress>(() => loadDojoProgress())
   const [announcement, setAnnouncement] = useState(
-    'Piece Dojo loaded. Level 1: Minecart Express. Rook on A1.',
+    "Louis's Meadow Chess loaded. Piece Dojo Mission 1: Minecart Express.",
   )
 
   // Shared transient visual FX state
@@ -74,8 +98,13 @@ export default function App() {
     const initial = createDojoState(1)
     return initial.pieceSquare
   })
+  const [showDojoBriefing, setShowDojoBriefing] = useState(true)
+  const [dojoActiveHint, setDojoActiveHint] = useState<DojoHint | null>(null)
+  const [dojoCallout, setDojoCallout] = useState<MissionCallout>(null)
+  const [dojoNudgeSquare, setDojoNudgeSquare] = useState<SquareName | null>(null)
   const [dojoClearSummary, setDojoClearSummary] = useState<DojoClearSummary | null>(null)
   const [showDojoClearDialog, setShowDojoClearDialog] = useState(false)
+  const cheerIndexRef = useRef(0)
 
   // Pawn Wars state
   const [pawnWarsPlayMode, setPawnWarsPlayMode] = useState<PawnWarsPlayMode>('bot')
@@ -83,8 +112,9 @@ export default function App() {
   const [pawnWarsSelectedSquare, setPawnWarsSelectedSquare] = useState<SquareName | null>(null)
   const [pawnWarsDialogDismissed, setPawnWarsDialogDismissed] = useState(false)
   const [pawnWarsLastReward, setPawnWarsLastReward] = useState(0)
+  const [pawnWarsCoachHint, setPawnWarsCoachHint] = useState<CoachHint | null>(null)
 
-  const aiThinking =
+  const pawnWarsAiThinking =
     activeMode === 'pawn-wars' &&
     pawnWarsPlayMode === 'bot' &&
     pawnWarsState.outcome.status === 'playing' &&
@@ -95,13 +125,25 @@ export default function App() {
   const [freePlaySnapshot, setFreePlaySnapshot] = useState<GameSnapshot>(() =>
     freePlayEngine.getSnapshot(),
   )
+  const [freePlayOpponent, setFreePlayOpponent] = useState<FreePlayOpponent>('tier1')
   const [freePlaySelectedSquare, setFreePlaySelectedSquare] = useState<SquareName | null>(null)
   const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null)
   const [freePlayGameOverDismissed, setFreePlayGameOverDismissed] = useState(false)
+  const [freePlayCoachHint, setFreePlayCoachHint] = useState<CoachHint | null>(null)
+  const [freePlayLastBotReward, setFreePlayLastBotReward] = useState(0)
+  const [freePlayLastBotBadge, setFreePlayLastBotBadge] = useState<BotTierId | null>(null)
+
+  const freePlayAiThinking =
+    activeMode === 'free-play' &&
+    freePlayOpponent !== 'local' &&
+    freePlaySnapshot.outcome.status === 'playing' &&
+    freePlaySnapshot.turn === 'b'
 
   // Timer refs for clean cancellation on mode switch / reset / undo / unmount
   const aiTimerRef = useRef<number | null>(null)
+  const freePlayAiTimerRef = useRef<number | null>(null)
   const fxTimerRef = useRef<number | null>(null)
+  const nudgeTimerRef = useRef<number | null>(null)
   const burstTimersRef = useRef<Set<number>>(new Set())
   const burstIdRef = useRef(0)
 
@@ -112,10 +154,21 @@ export default function App() {
     }
   }, [])
 
+  const clearFreePlayAiTimer = useCallback(() => {
+    if (freePlayAiTimerRef.current !== null) {
+      window.clearTimeout(freePlayAiTimerRef.current)
+      freePlayAiTimerRef.current = null
+    }
+  }, [])
+
   const clearTransientFx = useCallback(() => {
     if (fxTimerRef.current !== null) {
       window.clearTimeout(fxTimerRef.current)
       fxTimerRef.current = null
+    }
+    if (nudgeTimerRef.current !== null) {
+      window.clearTimeout(nudgeTimerRef.current)
+      nudgeTimerRef.current = null
     }
     for (const id of burstTimersRef.current) {
       window.clearTimeout(id)
@@ -123,6 +176,7 @@ export default function App() {
     burstTimersRef.current.clear()
     setBursts([])
     setShowConfetti(false)
+    setDojoNudgeSquare(null)
   }, [])
 
   useEffect(() => {
@@ -130,14 +184,17 @@ export default function App() {
   }, [theme])
 
   useEffect(() => {
+    document.documentElement.lang = lang === 'ja' ? 'ja' : 'en'
+  }, [lang])
+
+  useEffect(() => {
     const burstTimers = burstTimersRef.current
     return () => {
-      if (aiTimerRef.current !== null) {
-        window.clearTimeout(aiTimerRef.current)
-      }
-      if (fxTimerRef.current !== null) {
-        window.clearTimeout(fxTimerRef.current)
-      }
+      stopSpeech()
+      if (aiTimerRef.current !== null) window.clearTimeout(aiTimerRef.current)
+      if (freePlayAiTimerRef.current !== null) window.clearTimeout(freePlayAiTimerRef.current)
+      if (fxTimerRef.current !== null) window.clearTimeout(fxTimerRef.current)
+      if (nudgeTimerRef.current !== null) window.clearTimeout(nudgeTimerRef.current)
       for (const id of burstTimers) {
         window.clearTimeout(id)
       }
@@ -159,6 +216,17 @@ export default function App() {
   const triggerConfetti = useCallback(() => {
     setConfettiKey((prev) => prev + 1)
     setShowConfetti(true)
+  }, [])
+
+  const triggerNudgeSquare = useCallback((square: SquareName) => {
+    if (nudgeTimerRef.current !== null) {
+      window.clearTimeout(nudgeTimerRef.current)
+    }
+    setDojoNudgeSquare(square)
+    nudgeTimerRef.current = window.setTimeout(() => {
+      nudgeTimerRef.current = null
+      setDojoNudgeSquare(null)
+    }, 350)
   }, [])
 
   const persistDojoCompletion = useCallback(
@@ -187,47 +255,76 @@ export default function App() {
     [progress],
   )
 
+  const handleLangChange = useCallback(
+    (nextLang: LanguageMode) => {
+      if (nextLang === lang) return
+      stopSpeech()
+      setLang(nextLang)
+      saveLanguageMode(nextLang)
+      sounds.playToggle(true)
+      setAnnouncement(
+        nextLang === 'en'
+          ? 'Language set to English.'
+          : nextLang === 'ja'
+            ? 'Language set to Japanese.'
+            : 'Language set to English and Japanese.',
+      )
+    },
+    [lang],
+  )
+
   const handleModeChange = useCallback(
     (nextMode: AppMode) => {
       if (nextMode === activeMode) {
         return
       }
+      stopSpeech()
       clearAiTimer()
+      clearFreePlayAiTimer()
       clearTransientFx()
 
-      // Clear transient selections and dialogs across modes
       setFreePlaySelectedSquare(null)
       setPendingPromotion(null)
       setFreePlayGameOverDismissed(false)
+      setFreePlayCoachHint(null)
 
-      // Reset transient Piece Dojo run (keep unlocked progress & active level)
       const freshDojo = createDojoState(activeDojoLevelId)
       setDojoState(freshDojo)
       setDojoSelectedSquare(freshDojo.pieceSquare)
+      setDojoActiveHint(null)
+      setDojoCallout(null)
       setDojoClearSummary(null)
       setShowDojoClearDialog(false)
+      setShowDojoBriefing(false)
 
-      // Reset transient Pawn Wars run
       setPawnWarsState(createPawnWarsState())
       setPawnWarsSelectedSquare(null)
       setPawnWarsDialogDismissed(false)
       setPawnWarsLastReward(0)
+      setPawnWarsCoachHint(null)
 
       setActiveMode(nextMode)
       sounds.playToggle(true)
 
       if (nextMode === 'dojo') {
-        const cfg = getDojoLevel(activeDojoLevelId)
-        setAnnouncement(`Switched to Piece Dojo. Level ${cfg.id}: ${cfg.title}.`)
+        const copy = DOJO_LEVEL_COPY[activeDojoLevelId]
+        setAnnouncement(`Switched to Piece Dojo. Mission ${activeDojoLevelId}: ${copy.title.en}.`)
       } else if (nextMode === 'pawn-wars') {
-        setAnnouncement('Switched to Pawn Wars. White to move.')
+        setAnnouncement("Switched to Pawn Wars. Louis's turn to move.")
       } else {
         setAnnouncement(
           `Switched to Free Play. ${colorLabel(freePlaySnapshot.turn)} to move.`,
         )
       }
     },
-    [activeDojoLevelId, activeMode, clearAiTimer, clearTransientFx, freePlaySnapshot.turn],
+    [
+      activeDojoLevelId,
+      activeMode,
+      clearAiTimer,
+      clearFreePlayAiTimer,
+      clearTransientFx,
+      freePlaySnapshot.turn,
+    ],
   )
 
   const handleThemeChange = useCallback(
@@ -237,15 +334,16 @@ export default function App() {
       }
       setTheme(nextTheme)
       sounds.playToggle(nextTheme === 'blocky')
-      setAnnouncement(
-        nextTheme === 'blocky' ? 'Switched to Blocky Mode.' : 'Switched to Classic Mode.',
-      )
+      setAnnouncement(themeAnnouncement(nextTheme).en)
     },
     [theme],
   )
 
   const handleToggleMute = useCallback(() => {
     const nextMuted = sounds.toggleMuted()
+    if (nextMuted) {
+      stopSpeech()
+    }
     setMuted(nextMuted)
     setAnnouncement(nextMuted ? 'Sound effects muted.' : 'Sound effects enabled.')
   }, [])
@@ -255,6 +353,10 @@ export default function App() {
   // ---------------------------------------------------------------------------
   const dojoLevelConfig = useMemo(() => getDojoLevel(activeDojoLevelId), [activeDojoLevelId])
   const dojoObstacles = useMemo(() => getObstacleMap(dojoLevelConfig), [dojoLevelConfig])
+  const dojoGuardianSquares = useMemo(
+    () => getGuardianSquareSet(dojoLevelConfig),
+    [dojoLevelConfig],
+  )
   const dojoSquares = useMemo(() => buildDojoBoardSquares(dojoState), [dojoState])
   const dojoLegalMoves = useMemo(() => {
     if (dojoSelectedSquare !== dojoState.pieceSquare || dojoState.status !== 'playing') {
@@ -264,30 +366,65 @@ export default function App() {
   }, [dojoSelectedSquare, dojoState])
 
   const loadDojoLevel = useCallback(
-    (levelId: DojoLevelId) => {
+    (levelId: DojoLevelId, openBriefing: boolean) => {
+      stopSpeech()
       clearTransientFx()
       const fresh = createDojoState(levelId)
       setActiveDojoLevelId(levelId)
       setDojoState(fresh)
       setDojoSelectedSquare(fresh.pieceSquare)
+      setDojoActiveHint(null)
+      setDojoCallout(null)
       setDojoClearSummary(null)
       setShowDojoClearDialog(false)
-      const cfg = getDojoLevel(levelId)
-      setAnnouncement(`Level ${cfg.id}: ${cfg.title}. ${cfg.shortGoal}`)
+      setShowDojoBriefing(openBriefing)
+      const copy = DOJO_LEVEL_COPY[levelId]
+      setAnnouncement(`Mission ${levelId}: ${copy.title.en}. ${copy.shortGoal.en}`)
     },
     [clearTransientFx],
   )
 
   const handleDojoSelectLevel = useCallback(
     (levelId: DojoLevelId) => {
-      if (levelId > progress.unlockedLevel) {
+      const isUnlocked = progress.unlockAllDojo || levelId <= progress.unlockedLevel
+      if (!isUnlocked) {
         return
       }
       sounds.playToggle(true)
-      loadDojoLevel(levelId)
+      loadDojoLevel(levelId, true)
     },
-    [loadDojoLevel, progress.unlockedLevel],
+    [loadDojoLevel, progress.unlockAllDojo, progress.unlockedLevel],
   )
+
+  const handleToggleUnlockAll = useCallback(() => {
+    const next = setUnlockAllDojo(progress, !progress.unlockAllDojo)
+    setProgress(next)
+    saveDojoProgress(next)
+    sounds.playToggle(next.unlockAllDojo)
+    setAnnouncement(
+      next.unlockAllDojo
+        ? 'All Piece Dojo missions unlocked for practice.'
+        : 'Progressive mission unlocking enabled.',
+    )
+  }, [progress])
+
+  const handleDojoHint = useCallback(() => {
+    if (dojoState.status !== 'playing') {
+      return
+    }
+    const hint = getDojoHint(dojoState)
+    if (!hint) {
+      return
+    }
+    setDojoCallout(null)
+    setDojoActiveHint(hint)
+    sounds.playSelect()
+    setAnnouncement(
+      hint.targetSquare
+        ? `Hint for Louis: try ${hint.targetSquare.toUpperCase()}.`
+        : 'Hint for Louis: tap Undo to go back.',
+    )
+  }, [dojoState])
 
   const handleDojoSquarePress = useCallback(
     (square: SquareName) => {
@@ -295,28 +432,29 @@ export default function App() {
         return
       }
 
+      // Keep piece selected when tapping own piece
       if (square === dojoState.pieceSquare) {
-        if (dojoSelectedSquare === square) {
-          setDojoSelectedSquare(null)
-          sounds.playToggle(false)
-        } else {
-          setDojoSelectedSquare(square)
-          sounds.playSelect()
-        }
+        setDojoSelectedSquare(square)
+        sounds.playSelect()
         return
       }
 
       const currentMoves = getDojoLegalMoves(dojoState)
-      if (dojoSelectedSquare === dojoState.pieceSquare && currentMoves.has(square)) {
+      if (currentMoves.has(square)) {
         const result = applyDojoMove(dojoState, square)
         if (!result) {
           return
         }
         setDojoState(result.state)
         setDojoSelectedSquare(result.state.status === 'playing' ? result.state.pieceSquare : null)
+        setDojoActiveHint(null)
 
         if (result.collectedEmerald) {
           spawnEmeraldBurst(result.collectedEmerald)
+          const cheer = EMERALD_CHEERS[cheerIndexRef.current % EMERALD_CHEERS.length]
+          cheerIndexRef.current += 1
+          setDojoCallout({ tone: 'cheer', text: cheer })
+
           if (result.capturedEnemy) {
             sounds.playPawnCapture()
             if (fxTimerRef.current !== null) {
@@ -329,20 +467,29 @@ export default function App() {
           } else {
             sounds.playEmeraldPickup()
           }
-        } else if (result.capturedEnemy) {
-          sounds.playPawnCapture()
         } else {
-          sounds.playMove(theme)
+          setDojoCallout(null)
+          if (result.capturedEnemy) {
+            sounds.playPawnCapture()
+          } else {
+            sounds.playMove(theme)
+          }
         }
 
         if (result.becameStuck) {
           sounds.playDangerWarning()
-          setAnnouncement(result.state.stuckHint ?? 'Piece is stuck. Tap Time-Turn to undo.')
+          setAnnouncement('Piece is stuck, Louis! Tap Undo or Restart.')
+          return
+        }
+
+        if (result.needsEmeraldsForPortal) {
+          sounds.playDangerWarning()
+          setAnnouncement('Grab all remaining emeralds before entering the portal, Louis!')
           return
         }
 
         if (result.awaitingCraftNow) {
-          setAnnouncement('Reached E8 with both emeralds! Craft Diamond Queen ready.')
+          setAnnouncement('Louis reached E8 with both emeralds! Craft Diamond Queen ready.')
           return
         }
 
@@ -355,7 +502,7 @@ export default function App() {
             result.state.earnedStars,
           )
           setAnnouncement(
-            `Level ${result.state.levelId} cleared in ${result.state.moves} moves! ${result.state.earnedStars} stars.${
+            `Awesome job, Louis! Mission ${result.state.levelId} cleared in ${result.state.moves} moves! ${result.state.earnedStars} stars.${
               completion.newlyEarnedEmeralds > 0
                 ? ` Earned ${completion.newlyEarnedEmeralds} emeralds.`
                 : ''
@@ -366,22 +513,27 @@ export default function App() {
 
         setAnnouncement(
           result.collectedEmerald
-            ? `Collected emerald on ${square.toUpperCase()}! ${result.state.remainingEmeralds.size} left.`
+            ? `Nice grab, Louis! Emerald on ${square.toUpperCase()}. ${result.state.remainingEmeralds.size} left.`
             : `Moved to ${square.toUpperCase()}.`,
         )
         return
       }
 
-      // If tapping outside while unselected, allow quick re-selection of the player piece
-      setDojoSelectedSquare(null)
+      // Friendly mis-tap handling: keep Louis's piece selected, nudge gently, and explain movement!
+      setDojoSelectedSquare(dojoState.pieceSquare)
+      triggerNudgeSquare(square)
+      const nudgeCopy = DOJO_LEVEL_COPY[dojoState.levelId].misTapNudge
+      setDojoCallout({ tone: 'nudge', text: nudgeCopy })
+      sounds.playDangerWarning()
+      setAnnouncement(nudgeCopy.en)
     },
     [
-      dojoSelectedSquare,
       dojoState,
       persistDojoCompletion,
       spawnEmeraldBurst,
       theme,
       triggerConfetti,
+      triggerNudgeSquare,
     ],
   )
 
@@ -396,7 +548,7 @@ export default function App() {
     triggerConfetti()
     const completion = persistDojoCompletion(crafted.levelId, crafted.moves, crafted.earnedStars)
     setAnnouncement(
-      `Diamond Queen crafted! Villager March cleared in ${crafted.moves} moves with ${crafted.earnedStars} stars.${
+      `Diamond Queen crafted, Louis! Villager March cleared in ${crafted.moves} moves with ${crafted.earnedStars} stars.${
         completion.newlyEarnedEmeralds > 0
           ? ` Earned ${completion.newlyEarnedEmeralds} emeralds.`
           : ''
@@ -412,21 +564,23 @@ export default function App() {
     clearTransientFx()
     setDojoState(undone)
     setDojoSelectedSquare(undone.pieceSquare)
+    setDojoActiveHint(null)
+    setDojoCallout(null)
     setShowDojoClearDialog(false)
     setDojoClearSummary(null)
     sounds.playUndo()
-    setAnnouncement(`Time-Turn: back to ${undone.pieceSquare.toUpperCase()}. Moves: ${undone.moves}.`)
+    setAnnouncement(`Undo: back to ${undone.pieceSquare.toUpperCase()}. Moves: ${undone.moves}.`)
   }, [clearTransientFx, dojoState])
 
   const handleDojoRestart = useCallback(() => {
     sounds.playToggle(true)
-    loadDojoLevel(activeDojoLevelId)
+    loadDojoLevel(activeDojoLevelId, false)
   }, [activeDojoLevelId, loadDojoLevel])
 
   const handleDojoNextLevel = useCallback(() => {
-    const nextId = Math.min(4, activeDojoLevelId + 1) as DojoLevelId
+    const nextId = Math.min(6, activeDojoLevelId + 1) as DojoLevelId
     sounds.playToggle(true)
-    loadDojoLevel(nextId)
+    loadDojoLevel(nextId, true)
   }, [activeDojoLevelId, loadDojoLevel])
 
   // ---------------------------------------------------------------------------
@@ -456,13 +610,20 @@ export default function App() {
       return EMPTY_LEGAL_MOVES
     }
     return pawnWarsLegalMovesBySquare.get(pawnWarsSelectedSquare) ?? EMPTY_LEGAL_MOVES
-  }, [pawnWarsLegalMovesBySquare, pawnWarsPlayMode, pawnWarsSelectedSquare, pawnWarsState.outcome.status, pawnWarsState.turn])
+  }, [
+    pawnWarsLegalMovesBySquare,
+    pawnWarsPlayMode,
+    pawnWarsSelectedSquare,
+    pawnWarsState.outcome.status,
+    pawnWarsState.turn,
+  ])
 
   const finalizePawnWarsMove = useCallback(
     (nextState: PawnWarsState, isCapture: boolean, movedTo: SquareName) => {
       setPawnWarsState(nextState)
       setPawnWarsSelectedSquare(null)
       setPawnWarsDialogDismissed(false)
+      setPawnWarsCoachHint(null)
 
       if (nextState.outcome.status === 'win') {
         const { winner, reason } = nextState.outcome
@@ -480,7 +641,7 @@ export default function App() {
           saveDojoProgress(reward.next)
           setPawnWarsLastReward(reward.earnedEmeralds)
           setAnnouncement(
-            `Victory! ${pawnWarsReasonLabel(reason)} Earned ${reward.earnedEmeralds} emeralds.`,
+            `Awesome win, Louis! ${pawnWarsReasonLabel(reason)} Earned ${reward.earnedEmeralds} emeralds.`,
           )
         } else {
           setPawnWarsLastReward(0)
@@ -508,7 +669,6 @@ export default function App() {
     [pawnWarsPlayMode, progress, theme, triggerConfetti],
   )
 
-  // Automated Black AI turn with 400ms thinking delay in vs. Bot mode
   useEffect(() => {
     if (
       activeMode !== 'pawn-wars' ||
@@ -522,13 +682,9 @@ export default function App() {
     const timerId = window.setTimeout(() => {
       aiTimerRef.current = null
       const aiMove = choosePawnWarsAiMove(pawnWarsState.board)
-      if (!aiMove) {
-        return
-      }
+      if (!aiMove) return
       const applied = applyPawnWarsMove(pawnWarsState, aiMove.from, aiMove.to)
-      if (!applied) {
-        return
-      }
+      if (!applied) return
       finalizePawnWarsMove(applied.state, applied.isCapture, aiMove.to)
     }, 400)
     aiTimerRef.current = timerId
@@ -543,7 +699,7 @@ export default function App() {
 
   const handlePawnWarsSquarePress = useCallback(
     (square: SquareName) => {
-      if (pawnWarsState.outcome.status !== 'playing' || aiThinking) {
+      if (pawnWarsState.outcome.status !== 'playing' || pawnWarsAiThinking) {
         return
       }
       if (pawnWarsPlayMode === 'bot' && pawnWarsState.turn !== 'w') {
@@ -579,14 +735,21 @@ export default function App() {
       }
     },
     [
-      aiThinking,
       finalizePawnWarsMove,
+      pawnWarsAiThinking,
       pawnWarsPlayMode,
       pawnWarsSelectedLegalMoves,
       pawnWarsSelectedSquare,
       pawnWarsState,
     ],
   )
+
+  const handlePawnWarsHint = useCallback(() => {
+    const hint = getPawnWarsCoachHint(pawnWarsState, pawnWarsPlayMode)
+    setPawnWarsCoachHint(hint)
+    sounds.playSelect()
+    setAnnouncement('Coach hint ready for Louis.')
+  }, [pawnWarsPlayMode, pawnWarsState])
 
   const handlePawnWarsUndo = useCallback(() => {
     const wasAiThinking = aiTimerRef.current !== null
@@ -602,8 +765,9 @@ export default function App() {
     setPawnWarsSelectedSquare(null)
     setPawnWarsDialogDismissed(false)
     setPawnWarsLastReward(0)
+    setPawnWarsCoachHint(null)
     sounds.playUndo()
-    setAnnouncement(`Time-Turn: ${colorLabel(restored.turn)} to move.`)
+    setAnnouncement(`Undo: ${colorLabel(restored.turn)} to move.`)
   }, [clearAiTimer, clearTransientFx, pawnWarsPlayMode, pawnWarsState])
 
   const handlePawnWarsReset = useCallback(() => {
@@ -613,8 +777,9 @@ export default function App() {
     setPawnWarsSelectedSquare(null)
     setPawnWarsDialogDismissed(false)
     setPawnWarsLastReward(0)
+    setPawnWarsCoachHint(null)
     sounds.playToggle(true)
-    setAnnouncement('Pawn Wars reset. White to move.')
+    setAnnouncement("Pawn Wars reset. Louis's turn.")
   }, [clearAiTimer, clearTransientFx])
 
   const handlePawnWarsPlayModeChange = useCallback(
@@ -629,10 +794,11 @@ export default function App() {
       setPawnWarsSelectedSquare(null)
       setPawnWarsDialogDismissed(false)
       setPawnWarsLastReward(0)
+      setPawnWarsCoachHint(null)
       sounds.playToggle(true)
       setAnnouncement(
         nextPlayMode === 'bot'
-          ? 'Pawn Wars set to vs. Bot. White to move.'
+          ? "Pawn Wars set to vs. Bot. Louis's turn."
           : 'Pawn Wars set to 2-Player local. White to move.',
       )
     },
@@ -640,7 +806,7 @@ export default function App() {
   )
 
   // ---------------------------------------------------------------------------
-  // Free Play derived values & handlers (preserved in memory across mode switches)
+  // Free Play derived values & handlers (4-tier Bot Ladder + 2-Player)
   // ---------------------------------------------------------------------------
   const freePlayLegalMoves = useMemo(() => {
     if (!freePlaySelectedSquare) {
@@ -668,17 +834,41 @@ export default function App() {
       setFreePlaySelectedSquare(null)
       setPendingPromotion(null)
       setFreePlayGameOverDismissed(false)
+      setFreePlayCoachHint(null)
 
       const isCapture = executed.isCapture()
       if (next.outcome.status === 'checkmate') {
-        sounds.playGameOver(true)
-        setAnnouncement(
-          `Move ${executed.san}. Checkmate! ${colorLabel(next.outcome.winner)} wins.`,
-        )
+        if (freePlayOpponent !== 'local' && next.outcome.winner === 'w') {
+          sounds.playVictoryFanfare()
+          triggerConfetti()
+          const res = recordFreePlayBotWin(
+            progress,
+            freePlayOpponent,
+            BOT_WIN_EMERALDS[freePlayOpponent],
+          )
+          setProgress(res.next)
+          saveDojoProgress(res.next)
+          setFreePlayLastBotReward(res.earnedEmeralds)
+          setFreePlayLastBotBadge(res.newlyEarnedBadge ? freePlayOpponent : null)
+          setAnnouncement(
+            `Amazing checkmate, Louis! You beat the bot and earned ${res.earnedEmeralds} emeralds.`,
+          )
+        } else {
+          setFreePlayLastBotReward(0)
+          setFreePlayLastBotBadge(null)
+          sounds.playGameOver(freePlayOpponent === 'local')
+          setAnnouncement(
+            `Move ${executed.san}. Checkmate! ${colorLabel(next.outcome.winner)} wins.`,
+          )
+        }
       } else if (next.outcome.status === 'stalemate') {
+        setFreePlayLastBotReward(0)
+        setFreePlayLastBotBadge(null)
         sounds.playGameOver(false)
         setAnnouncement(`Move ${executed.san}. Stalemate draw.`)
       } else if (next.outcome.status === 'draw') {
+        setFreePlayLastBotReward(0)
+        setFreePlayLastBotBadge(null)
         sounds.playGameOver(false)
         setAnnouncement(`Move ${executed.san}. Draw by ${drawReasonLabel(next.outcome.reason)}.`)
       } else if (next.inCheck) {
@@ -693,12 +883,42 @@ export default function App() {
         setAnnouncement(`Move ${executed.san}. ${colorLabel(next.turn)} to move.`)
       }
     },
-    [freePlayEngine, theme],
+    [freePlayEngine, freePlayOpponent, progress, theme, triggerConfetti],
   )
+
+  // Automated Black Bot reply in Free Play when playing against Tiers 1–4
+  useEffect(() => {
+    if (
+      activeMode !== 'free-play' ||
+      freePlayOpponent === 'local' ||
+      freePlaySnapshot.outcome.status !== 'playing' ||
+      freePlaySnapshot.turn !== 'b'
+    ) {
+      return
+    }
+
+    const timerId = window.setTimeout(() => {
+      freePlayAiTimerRef.current = null
+      const botMove = chooseBotMove(freePlaySnapshot.fen, freePlayOpponent)
+      if (!botMove) return
+      commitFreePlayMove(botMove.from, botMove.to, botMove.promotion)
+    }, 450)
+    freePlayAiTimerRef.current = timerId
+
+    return () => {
+      window.clearTimeout(timerId)
+      if (freePlayAiTimerRef.current === timerId) {
+        freePlayAiTimerRef.current = null
+      }
+    }
+  }, [activeMode, commitFreePlayMove, freePlayOpponent, freePlaySnapshot.fen, freePlaySnapshot.outcome.status, freePlaySnapshot.turn])
 
   const handleFreePlaySquarePress = useCallback(
     (square: SquareName) => {
-      if (pendingPromotion) {
+      if (pendingPromotion || freePlayAiThinking) {
+        return
+      }
+      if (freePlayOpponent !== 'local' && freePlaySnapshot.turn !== 'w') {
         return
       }
       const tapped = freePlaySquareMap.get(square)
@@ -749,8 +969,10 @@ export default function App() {
     },
     [
       commitFreePlayMove,
+      freePlayAiThinking,
       freePlayEngine,
       freePlayLegalMoves,
+      freePlayOpponent,
       freePlaySelectedSquare,
       freePlaySnapshot.outcome.status,
       freePlaySnapshot.turn,
@@ -773,29 +995,77 @@ export default function App() {
     }
   }, [activeMode, dangerVision, freePlaySnapshot.dangerSquares.size, pawnWarsDangerCount])
 
+  const handleFreePlayHint = useCallback(() => {
+    const hint = getFreePlayCoachHint(freePlaySnapshot.fen)
+    setFreePlayCoachHint(hint)
+    sounds.playSelect()
+    setAnnouncement('Coach hint ready for Louis.')
+  }, [freePlaySnapshot.fen])
+
   const handleFreePlayUndo = useCallback(() => {
-    const undone = freePlayEngine.undo()
-    if (!undone) {
+    const wasAiThinking = freePlayAiTimerRef.current !== null
+    clearFreePlayAiTimer()
+    clearTransientFx()
+
+    const firstUndo = freePlayEngine.undo()
+    if (!firstUndo) {
       return
     }
+    // Undo the bot's reply too so Louis is back on his turn
+    if (freePlayOpponent !== 'local' && !wasAiThinking && freePlaySnapshot.turn === 'w') {
+      freePlayEngine.undo()
+    }
+
     const next = freePlayEngine.getSnapshot()
     setFreePlaySnapshot(next)
     setFreePlaySelectedSquare(null)
     setPendingPromotion(null)
     setFreePlayGameOverDismissed(false)
+    setFreePlayCoachHint(null)
+    setFreePlayLastBotReward(0)
+    setFreePlayLastBotBadge(null)
     sounds.playUndo()
-    setAnnouncement(`Time-Turn: undid ${undone.san}. ${colorLabel(next.turn)} to move.`)
-  }, [freePlayEngine])
+    setAnnouncement(`Undo: ${colorLabel(next.turn)} to move.`)
+  }, [clearFreePlayAiTimer, clearTransientFx, freePlayEngine, freePlayOpponent, freePlaySnapshot.turn])
 
   const handleFreePlayReset = useCallback(() => {
+    clearFreePlayAiTimer()
+    clearTransientFx()
     freePlayEngine.reset()
     setFreePlaySnapshot(freePlayEngine.getSnapshot())
     setFreePlaySelectedSquare(null)
     setPendingPromotion(null)
     setFreePlayGameOverDismissed(false)
+    setFreePlayCoachHint(null)
+    setFreePlayLastBotReward(0)
+    setFreePlayLastBotBadge(null)
     sounds.playToggle(true)
-    setAnnouncement('New Free Play game started. White to move.')
-  }, [freePlayEngine])
+    setAnnouncement("New Free Play game started. Louis's turn.")
+  }, [clearFreePlayAiTimer, clearTransientFx, freePlayEngine])
+
+  const handleFreePlayOpponentChange = useCallback(
+    (nextOpponent: FreePlayOpponent) => {
+      if (nextOpponent === freePlayOpponent) return
+      clearFreePlayAiTimer()
+      clearTransientFx()
+      setFreePlayOpponent(nextOpponent)
+      freePlayEngine.reset()
+      setFreePlaySnapshot(freePlayEngine.getSnapshot())
+      setFreePlaySelectedSquare(null)
+      setPendingPromotion(null)
+      setFreePlayGameOverDismissed(false)
+      setFreePlayCoachHint(null)
+      setFreePlayLastBotReward(0)
+      setFreePlayLastBotBadge(null)
+      sounds.playToggle(true)
+      setAnnouncement(
+        nextOpponent === 'local'
+          ? 'Free Play set to 2-Player pass-and-play.'
+          : `Free Play opponent set to ${nextOpponent}. Louis plays White.`,
+      )
+    },
+    [clearFreePlayAiTimer, clearTransientFx, freePlayEngine, freePlayOpponent],
+  )
 
   const showFreePlayGameOver =
     freePlaySnapshot.outcome.status !== 'playing' && !freePlayGameOverDismissed
@@ -805,76 +1075,113 @@ export default function App() {
       <TopNav
         activeMode={activeMode}
         theme={theme}
+        lang={lang}
         muted={muted}
         totalEmeralds={progress.totalEmeralds}
         onModeChange={handleModeChange}
         onThemeChange={handleThemeChange}
+        onLangChange={handleLangChange}
         onToggleMute={handleToggleMute}
       />
 
-      <main className="flex-1 min-h-0 w-full flex flex-col md:flex-row items-center justify-center gap-2 md:gap-4 px-2 py-1.5 sm:px-4 sm:py-2 overflow-hidden">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-5 py-4 flex flex-col lg:flex-row items-center lg:items-start justify-center gap-4 lg:gap-6">
         {activeMode === 'dojo' && (
           <>
-            <div className="md:hidden w-full flex justify-center shrink-0">
-              <DojoPanel
-                state={dojoState}
-                progress={progress}
+            {/* Mobile/Portrait Mission Card ALWAYS prominently visible ABOVE the board */}
+            <div className="lg:hidden w-full max-w-2xl">
+              <MissionCard
+                level={dojoLevelConfig}
                 theme={theme}
-                variant="top-strip"
-                onSelectLevel={handleDojoSelectLevel}
+                lang={lang}
+                muted={muted}
+                moves={dojoState.moves}
+                remainingEmeralds={dojoState.remainingEmeralds.size}
+                canUndo={dojoState.history.length > 0}
+                stuckReason={dojoState.stuckReason}
+                activeHint={dojoActiveHint}
+                callout={dojoCallout}
+                onOpenBriefing={() => setShowDojoBriefing(true)}
+                onHint={handleDojoHint}
                 onUndo={handleDojoUndo}
                 onRestart={handleDojoRestart}
               />
             </div>
 
-            <div className="flex-1 md:flex-initial min-h-0 w-full md:w-auto flex items-center justify-center overflow-hidden">
+            {/* Chessboard Column */}
+            <div className="flex flex-col items-center justify-center shrink-0 lg:sticky lg:top-4">
               <BoardCanvas
                 squares={dojoSquares}
                 theme={theme}
-                dangerVision={false}
+                dangerVision={Boolean(dojoLevelConfig.autoDangerVision)}
                 selectedSquare={dojoSelectedSquare}
                 lastMove={dojoState.lastMove}
                 legalMoves={dojoLegalMoves}
                 emeralds={dojoState.remainingEmeralds}
                 obstacles={dojoObstacles}
                 zombieSquares={dojoState.remainingEnemies}
+                guardianSquares={dojoGuardianSquares}
                 diamondQueenSquare={dojoState.pieceType === 'q' ? dojoState.pieceSquare : null}
                 promotionBeaconSquare={dojoLevelConfig.promotionSquare ?? null}
+                safetyPortalSquare={dojoLevelConfig.goalSquare ?? null}
+                hintSquare={dojoActiveHint?.targetSquare ?? null}
+                nudgeSquare={dojoNudgeSquare}
                 bursts={bursts}
                 showConfetti={showConfetti}
                 confettiKey={confettiKey}
-                ariaLabel={`Piece Dojo Level ${dojoLevelConfig.id}: ${dojoLevelConfig.title}`}
+                ariaLabel={`Piece Dojo Mission ${dojoLevelConfig.id}: ${DOJO_LEVEL_COPY[dojoLevelConfig.id].title.en}`}
                 onSquarePress={handleDojoSquarePress}
               />
             </div>
 
-            <DojoPanel
-              state={dojoState}
-              progress={progress}
-              theme={theme}
-              variant="sidebar"
-              onSelectLevel={handleDojoSelectLevel}
-              onUndo={handleDojoUndo}
-              onRestart={handleDojoRestart}
-            />
-
-            <div className="md:hidden w-full flex justify-center shrink-0">
-              <DojoPanel
+            {/* Desktop Right Panel: Mission Card TOP + 6-level Shelf BELOW */}
+            <aside className="hidden lg:flex flex-col gap-4 w-[25rem] xl:w-[27rem] shrink-0">
+              <MissionCard
+                level={dojoLevelConfig}
+                theme={theme}
+                lang={lang}
+                muted={muted}
+                moves={dojoState.moves}
+                remainingEmeralds={dojoState.remainingEmeralds.size}
+                canUndo={dojoState.history.length > 0}
+                stuckReason={dojoState.stuckReason}
+                activeHint={dojoActiveHint}
+                callout={dojoCallout}
+                onOpenBriefing={() => setShowDojoBriefing(true)}
+                onHint={handleDojoHint}
+                onUndo={handleDojoUndo}
+                onRestart={handleDojoRestart}
+              />
+              <DojoShelf
                 state={dojoState}
                 progress={progress}
                 theme={theme}
-                variant="bottom-strip"
+                lang={lang}
                 onSelectLevel={handleDojoSelectLevel}
-                onUndo={handleDojoUndo}
-                onRestart={handleDojoRestart}
+                onToggleUnlockAll={handleToggleUnlockAll}
+              />
+            </aside>
+
+            {/* Mobile/Portrait 6-Level Shelf below the board */}
+            <div className="lg:hidden w-full max-w-2xl">
+              <DojoShelf
+                state={dojoState}
+                progress={progress}
+                theme={theme}
+                lang={lang}
+                onSelectLevel={handleDojoSelectLevel}
+                onToggleUnlockAll={handleToggleUnlockAll}
               />
             </div>
 
             <DojoDialogs
               state={dojoState}
               theme={theme}
+              lang={lang}
+              muted={muted}
+              showBriefing={showDojoBriefing}
               clearSummary={dojoClearSummary}
               showClearDialog={showDojoClearDialog}
+              onDismissBriefing={() => setShowDojoBriefing(false)}
               onCraftDiamondQueen={handleCraftDiamondQueen}
               onNextLevel={handleDojoNextLevel}
               onGoToPawnWars={() => handleModeChange('pawn-wars')}
@@ -886,24 +1193,7 @@ export default function App() {
 
         {activeMode === 'pawn-wars' && (
           <>
-            <div className="md:hidden w-full flex justify-center shrink-0">
-              <PawnWarsPanel
-                state={pawnWarsState}
-                playMode={pawnWarsPlayMode}
-                aiThinking={aiThinking}
-                dangerVision={dangerVision}
-                dangerCount={pawnWarsDangerCount}
-                pawnWarsWins={progress.pawnWarsWins}
-                theme={theme}
-                variant="top-strip"
-                onPlayModeChange={handlePawnWarsPlayModeChange}
-                onToggleDangerVision={handleToggleDangerVision}
-                onUndo={handlePawnWarsUndo}
-                onReset={handlePawnWarsReset}
-              />
-            </div>
-
-            <div className="flex-1 md:flex-initial min-h-0 w-full md:w-auto flex items-center justify-center overflow-hidden">
+            <div className="flex flex-col items-center justify-center shrink-0 lg:sticky lg:top-4">
               <BoardCanvas
                 squares={pawnWarsSquares}
                 theme={theme}
@@ -911,6 +1201,8 @@ export default function App() {
                 selectedSquare={pawnWarsSelectedSquare}
                 lastMove={pawnWarsState.lastMove}
                 legalMoves={pawnWarsSelectedLegalMoves}
+                hintSquare={pawnWarsCoachHint?.highlightSquare ?? null}
+                hintTargetSquare={pawnWarsCoachHint?.targetSquare ?? null}
                 showConfetti={showConfetti}
                 confettiKey={confettiKey}
                 ariaLabel="Pawn Wars chessboard"
@@ -918,33 +1210,21 @@ export default function App() {
               />
             </div>
 
-            <PawnWarsPanel
-              state={pawnWarsState}
-              playMode={pawnWarsPlayMode}
-              aiThinking={aiThinking}
-              dangerVision={dangerVision}
-              dangerCount={pawnWarsDangerCount}
-              pawnWarsWins={progress.pawnWarsWins}
-              theme={theme}
-              variant="sidebar"
-              onPlayModeChange={handlePawnWarsPlayModeChange}
-              onToggleDangerVision={handleToggleDangerVision}
-              onUndo={handlePawnWarsUndo}
-              onReset={handlePawnWarsReset}
-            />
-
-            <div className="md:hidden w-full flex justify-center shrink-0">
+            <div className="w-full max-w-2xl lg:w-[25rem] xl:w-[27rem] shrink-0">
               <PawnWarsPanel
                 state={pawnWarsState}
                 playMode={pawnWarsPlayMode}
-                aiThinking={aiThinking}
+                aiThinking={pawnWarsAiThinking}
                 dangerVision={dangerVision}
                 dangerCount={pawnWarsDangerCount}
                 pawnWarsWins={progress.pawnWarsWins}
                 theme={theme}
-                variant="bottom-strip"
+                lang={lang}
+                muted={muted}
+                coachHint={pawnWarsCoachHint}
                 onPlayModeChange={handlePawnWarsPlayModeChange}
                 onToggleDangerVision={handleToggleDangerVision}
+                onHint={handlePawnWarsHint}
                 onUndo={handlePawnWarsUndo}
                 onReset={handlePawnWarsReset}
               />
@@ -954,6 +1234,8 @@ export default function App() {
               state={pawnWarsState}
               playMode={pawnWarsPlayMode}
               theme={theme}
+              lang={lang}
+              muted={muted}
               showDialog={!pawnWarsDialogDismissed}
               lastRewardEmeralds={pawnWarsLastReward}
               onRematch={handlePawnWarsReset}
@@ -965,15 +1247,24 @@ export default function App() {
 
         {activeMode === 'free-play' && (
           <>
-            <div className="flex-1 md:flex-initial min-h-0 w-full md:w-auto flex items-center justify-center overflow-hidden">
+            <div className="flex flex-col items-center justify-center shrink-0 lg:sticky lg:top-4">
               <Board
                 snapshot={freePlaySnapshot}
                 theme={theme}
+                lang={lang}
+                muted={muted}
                 dangerVision={dangerVision}
                 selectedSquare={freePlaySelectedSquare}
                 legalMoves={freePlayLegalMoves}
+                hintSquare={freePlayCoachHint?.highlightSquare ?? null}
+                hintTargetSquare={freePlayCoachHint?.targetSquare ?? null}
                 pendingPromotion={pendingPromotion}
                 showGameOver={showFreePlayGameOver}
+                playModeVsBot={freePlayOpponent !== 'local'}
+                botRewardEmeralds={freePlayLastBotReward}
+                botBadgeEarned={freePlayLastBotBadge}
+                showConfetti={showConfetti}
+                confettiKey={confettiKey}
                 onSquarePress={handleFreePlaySquarePress}
                 onPromote={(piece) => {
                   if (pendingPromotion) {
@@ -991,23 +1282,20 @@ export default function App() {
               />
             </div>
 
-            <FreePlayPanel
-              snapshot={freePlaySnapshot}
-              theme={theme}
-              dangerVision={dangerVision}
-              variant="sidebar"
-              onToggleDangerVision={handleToggleDangerVision}
-              onUndo={handleFreePlayUndo}
-              onReset={handleFreePlayReset}
-            />
-
-            <div className="md:hidden w-full flex justify-center shrink-0">
+            <div className="w-full max-w-2xl lg:w-[25rem] xl:w-[27rem] shrink-0">
               <FreePlayPanel
                 snapshot={freePlaySnapshot}
                 theme={theme}
+                lang={lang}
+                muted={muted}
                 dangerVision={dangerVision}
-                variant="bottom-strip"
+                opponent={freePlayOpponent}
+                aiThinking={freePlayAiThinking}
+                badges={progress.badges}
+                coachHint={freePlayCoachHint}
+                onOpponentChange={handleFreePlayOpponentChange}
                 onToggleDangerVision={handleToggleDangerVision}
+                onHint={handleFreePlayHint}
                 onUndo={handleFreePlayUndo}
                 onReset={handleFreePlayReset}
               />
