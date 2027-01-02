@@ -12,6 +12,7 @@ import {
   type ThemeMode,
 } from '../lib/chessEngine'
 import type { ObstacleKind } from '../lib/dojoEngine'
+import type { TacticVisualOverlay } from '../lib/strategyCatalog'
 import {
   BOT_TIER_COPY,
   COLOR_LABELS_I18N,
@@ -29,6 +30,7 @@ import { BoardEffects, type EmeraldBurstEvent } from './BoardEffects'
 import { EmeraldSvg } from './DojoSprites'
 import { Piece } from './Piece'
 import { Square } from './Square'
+import { TacticOverlay } from './TacticOverlay'
 
 export interface BoardCanvasProps {
   squares: readonly BoardSquareData[]
@@ -39,6 +41,7 @@ export interface BoardCanvasProps {
   legalMoves: Map<SquareName, { isCapture: boolean }>
   checkedKingSquare?: SquareName | null
   emeralds?: ReadonlySet<SquareName>
+  treasureCoinSquare?: SquareName | null
   obstacles?: ReadonlyMap<SquareName, ObstacleKind>
   zombieSquares?: ReadonlySet<SquareName>
   guardianSquares?: ReadonlySet<SquareName>
@@ -48,6 +51,7 @@ export interface BoardCanvasProps {
   hintSquare?: SquareName | null
   hintTargetSquare?: SquareName | null
   nudgeSquare?: SquareName | null
+  tacticOverlay?: TacticVisualOverlay | null
   bursts?: readonly EmeraldBurstEvent[]
   showConfetti?: boolean
   confettiKey?: number
@@ -64,6 +68,7 @@ export function BoardCanvas({
   legalMoves,
   checkedKingSquare = null,
   emeralds,
+  treasureCoinSquare = null,
   obstacles,
   zombieSquares,
   guardianSquares,
@@ -73,6 +78,7 @@ export function BoardCanvas({
   hintSquare = null,
   hintTargetSquare = null,
   nudgeSquare = null,
+  tacticOverlay = null,
   bursts = [],
   showConfetti = false,
   confettiKey = 0,
@@ -136,6 +142,7 @@ export function BoardCanvas({
                 isInCheck={checkedKingSquare === sq.square}
                 showDanger={dangerVision && sq.isDanger}
                 hasEmerald={emeralds ? emeralds.has(sq.square) : false}
+                hasTreasureCoin={treasureCoinSquare === sq.square}
                 obstacle={obstacles ? obstacles.get(sq.square) ?? null : null}
                 isZombieDummy={zombieSquares ? zombieSquares.has(sq.square) : false}
                 isGuardian={guardianSquares ? guardianSquares.has(sq.square) : false}
@@ -149,6 +156,8 @@ export function BoardCanvas({
             )
           })}
         </div>
+
+        <TacticOverlay overlay={tacticOverlay} />
 
         <BoardEffects bursts={bursts} showConfetti={showConfetti} confettiKey={confettiKey} />
       </div>

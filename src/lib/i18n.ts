@@ -360,6 +360,178 @@ export const UI_COPY = {
     en: 'Step straight, capture diagonally',
     ja: 'まっすぐ{進|すす}んで、ななめにとる',
   },
+  modeDrills: {
+    en: 'Drills & Strategies',
+    ja: 'ドリルと{作戦|さくせん}',
+  },
+  backToHub: {
+    en: '← Back to Hub',
+    ja: '← いちらんにもどる',
+  },
+  hubTitle: {
+    en: 'Drills & Strategies',
+    ja: 'ドリルと{作戦|さくせん}ラボ',
+  },
+  hubSubtitle: {
+    en: 'Pick a fun mini-game or learn a super tactic, Louis!',
+    ja: 'ミニゲームか{作戦|さくせん}レッスンをえらぼう、{琉偉|ルイ}！',
+  },
+  miniGamesSection: {
+    en: 'Mini-Games & Drills',
+    ja: 'ミニゲーム＆ドリル',
+  },
+  level1Section: {
+    en: 'Level 1 — Chess Tactics for Kids',
+    ja: 'レベル1 — キッズせんじゅつ',
+  },
+  level2Section: {
+    en: 'Level 2 — Tactics & Strategy',
+    ja: 'レベル2 — せんじゅつ＆{作戦|さくせん}',
+  },
+  comingSoon: {
+    en: 'Coming Soon',
+    ja: 'もうすぐ！',
+  },
+  playNow: {
+    en: 'Play!',
+    ja: 'あそぶ！',
+  },
+  startLesson: {
+    en: 'Start Lesson',
+    ja: 'はじめる',
+  },
+  completedLabel: {
+    en: 'Cleared',
+    ja: 'クリア{済|ず}み',
+  },
+  pawnRaceBadge: {
+    en: 'Pawn Race',
+    ja: 'ポーンレース',
+  },
+  pawnWarsCardDesc: {
+    en: '8 Pawns vs. 8 Pawns! Race to the far row or capture every enemy pawn.',
+    ja: 'ポーン8{体|たい}vs8{体|たい}！ゴールをねらうか、ぜんぶとろう！',
+  },
+  knightHuntTitle: {
+    en: 'Knight Treasure Hunt',
+    ja: 'ナイトの{宝|たから}さがし',
+  },
+  knightHuntCardDesc: {
+    en: 'Race two Knights in L-jumps! First to grab 3 gold coins wins.',
+    ja: '2{匹|ひき}のナイトでLじジャンプ{競争|きょうそう}！{先|さき}にコイン3つで{勝|か}ち！',
+  },
+  knightHuntRule: {
+    en: 'Hey Louis! Hop your Knight in an L-shape (2 + 1). First to grab 3 gold coins wins! No captures.',
+    ja: '{琉偉|ルイ}、ナイトでLじジャンプ（2マス＋よこ1マス）！{先|さき}にゴールドコインを3つあつめたら{勝|か}ちだよ！{取|と}り{合|あ}いはないよ。',
+  },
+  knightHuntDiagramNote: {
+    en: 'Jumps in an L: 2 squares + 1 side',
+    ja: 'Lの{形|かたち}：2マス＋よこ1マス',
+  },
+  friendlyBot: {
+    en: 'Friendly Bot',
+    ja: 'やさしいボット',
+  },
+  smartBot: {
+    en: 'Smart Bot',
+    ja: 'かしこいボット',
+  },
+  knightHuntWinLouis: {
+    en: 'Treasure Master, Louis!',
+    ja: '{宝|たから}さがしマスター、{琉偉|ルイ}！',
+  },
+  knightHuntLoseBot: {
+    en: 'Bot Got the Coins!',
+    ja: 'ボットにコインをとられた！',
+  },
+  knightHuntWinSub: {
+    en: 'You raced to 3 gold coins first! Awesome Knight jumps!',
+    ja: 'いちばんにコインを3つゲット！すごいジャンプだったね！',
+  },
+  knightHuntLoseSub: {
+    en: 'Great hopping, Louis! Ready to race again?',
+    ja: 'ナイスジャンプ、{琉偉|ルイ}！もう{一回|いっかい}レースしよう！',
+  },
+  coinsLabel: {
+    en: 'Coins',
+    ja: 'コイン',
+  },
+  demoStep: {
+    en: 'Demo',
+    ja: 'デモ',
+  },
+  puzzleStep: {
+    en: 'Puzzle',
+    ja: 'パズル',
+  },
+  quizStep: {
+    en: 'Quiz',
+    ja: 'クイズ',
+  },
+  playDemo: {
+    en: 'Play Demo ▶',
+    ja: 'デモを{見|み}る ▶',
+  },
+  replayDemo: {
+    en: 'Replay Demo ↻',
+    ja: 'もう{一回|いっかい}{見|み}る ↻',
+  },
+  startPuzzles: {
+    en: 'Try 3 Puzzles! →',
+    ja: 'パズルに{挑戦|ちょうせん}！ →',
+  },
+  nextPuzzle: {
+    en: 'Next Puzzle →',
+    ja: 'つぎのパズル →',
+  },
+  startQuiz: {
+    en: 'Take the Quiz! →',
+    ja: 'クイズに{挑戦|ちょうせん}！ →',
+  },
+  nextQuestion: {
+    en: 'Next Question →',
+    ja: 'つぎのもんだい →',
+  },
+  finishLesson: {
+    en: 'Finish Lesson! ★',
+    ja: 'レッスン{完了|かんりょう}！ ★',
+  },
+  nextLesson: {
+    en: 'Next Lesson →',
+    ja: 'つぎのレッスン →',
+  },
+  whyItWorks: {
+    en: 'Why It Works',
+    ja: 'なるほどポイント',
+  },
+  correctAnswer: {
+    en: 'Awesome! Correct!',
+    ja: 'すごい！せいかい！',
+  },
+  tryAnotherAnswer: {
+    en: 'Good try! Pick another answer.',
+    ja: 'おしいよ！べつのこたえをえらんでみよう。',
+  },
+  lessonCompleteTitle: {
+    en: 'Lesson Complete, Louis!',
+    ja: 'レッスンクリア、{琉偉|ルイ}！',
+  },
+  resetPuzzle: {
+    en: 'Reset Puzzle',
+    ja: 'やりなおす',
+  },
+  seeItLabel: {
+    en: 'See It',
+    ja: 'みてみよう',
+  },
+  tryItLabel: {
+    en: 'Try It',
+    ja: 'やってみよう',
+  },
+  checkItLabel: {
+    en: 'Check It!',
+    ja: 'クイズチェック！',
+  },
 } as const satisfies Record<string, BilingualText | string>
 
 export const PIECE_NAMES_I18N: Record<PieceType, BilingualText> = {

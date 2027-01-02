@@ -2,12 +2,46 @@ export type DojoLevelId = 1 | 2 | 3 | 4 | 5 | 6
 
 export type BotTierId = 'tier1' | 'tier2' | 'tier3' | 'tier4'
 
+export type KnightHuntDifficulty = 'friendly' | 'smart'
+
+export type StrategyLessonId =
+  | 'l1-01-fork'
+  | 'l1-02-pin'
+  | 'l1-03-skewer'
+  | 'l1-04-discovered'
+  | 'l1-05-hanging'
+  | 'l1-06-checkmate'
+  | 'l2-01-opening'
+
+export const STRATEGY_LESSON_IDS: readonly StrategyLessonId[] = [
+  'l1-01-fork',
+  'l1-02-pin',
+  'l1-03-skewer',
+  'l1-04-discovered',
+  'l1-05-hanging',
+  'l1-06-checkmate',
+  'l2-01-opening',
+] as const
+
+export const STRATEGY_LESSON_EMERALDS = 5
+
+export const KNIGHT_HUNT_WIN_EMERALDS: Record<KnightHuntDifficulty, number> = {
+  friendly: 3,
+  smart: 5,
+}
+
 export const BOT_TIER_IDS: readonly BotTierId[] = ['tier1', 'tier2', 'tier3', 'tier4'] as const
 
 export interface DojoLevelProgress {
   completed: boolean
   stars: number
   bestMoves: number | null
+  emeraldsCollected: boolean
+}
+
+export interface StrategyLessonProgress {
+  completed: boolean
+  stars: number
   emeraldsCollected: boolean
 }
 
@@ -21,6 +55,11 @@ export interface CraftChessDojoProgress {
   botWins: Record<BotTierId, number>
   botEmeralds: number
   badges: BotTierId[]
+  knightHuntFriendlyWins: number
+  knightHuntSmartWins: number
+  knightHuntEmeralds: number
+  strategyLessons: Record<StrategyLessonId, StrategyLessonProgress>
+  strategyEmeralds: number
   totalEmeralds: number
 }
 
@@ -56,6 +95,26 @@ function createEmptyLevelProgress(): DojoLevelProgress {
   }
 }
 
+function createEmptyStrategyLessonProgress(): StrategyLessonProgress {
+  return {
+    completed: false,
+    stars: 0,
+    emeraldsCollected: false,
+  }
+}
+
+function createEmptyStrategyLessons(): Record<StrategyLessonId, StrategyLessonProgress> {
+  return {
+    'l1-01-fork': createEmptyStrategyLessonProgress(),
+    'l1-02-pin': createEmptyStrategyLessonProgress(),
+    'l1-03-skewer': createEmptyStrategyLessonProgress(),
+    'l1-04-discovered': createEmptyStrategyLessonProgress(),
+    'l1-05-hanging': createEmptyStrategyLessonProgress(),
+    'l1-06-checkmate': createEmptyStrategyLessonProgress(),
+    'l2-01-opening': createEmptyStrategyLessonProgress(),
+  }
+}
+
 function createEmptyBotWins(): Record<BotTierId, number> {
   return {
     tier1: 0,
@@ -83,6 +142,11 @@ export function createDefaultProgress(): CraftChessDojoProgress {
     botWins: createEmptyBotWins(),
     botEmeralds: 0,
     badges: [],
+    knightHuntFriendlyWins: 0,
+    knightHuntSmartWins: 0,
+    knightHuntEmeralds: 0,
+    strategyLessons: createEmptyStrategyLessons(),
+    strategyEmeralds: 0,
     totalEmeralds: 0,
   }
 }
@@ -156,14 +220,48 @@ function sanitizeBadges(raw: unknown, botWins: Record<BotTierId, number>): BotTi
   return BOT_TIER_IDS.filter((tier) => set.has(tier))
 }
 
+function sanitizeStrategyLessons(
+  raw: unknown,
+): Record<StrategyLessonId, StrategyLessonProgress> {
+  const result = createEmptyStrategyLessons()
+  if (!raw || typeof raw !== 'object') {
+    return result
+  }
+  const record = raw as Record<string, unknown>
+  for (const id of STRATEGY_LESSON_IDS) {
+    const entry = record[id]
+    if (!entry || typeof entry !== 'object') continue
+    const obj = entry as Record<string, unknown>
+    const completed = obj.completed === true
+    const rawStars =
+      typeof obj.stars === 'number' && Number.isFinite(obj.stars) ? Math.trunc(obj.stars) : 0
+    const stars = Math.min(3, Math.max(0, rawStars))
+    const emeraldsCollected = obj.emeraldsCollected === true
+    result[id] = { completed, stars, emeraldsCollected }
+  }
+  return result
+}
+
+function sanitizeNonNegInt(raw: unknown): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    return 0
+  }
+  return Math.max(0, Math.trunc(raw))
+}
+
 function recomputeTotals(
   levels: Record<DojoLevelId, DojoLevelProgress>,
   pawnWarsWins: number,
   botWins: Record<BotTierId, number>,
+  knightHuntFriendlyWins: number,
+  knightHuntSmartWins: number,
+  strategyLessons: Record<StrategyLessonId, StrategyLessonProgress>,
 ): {
   dojoEmeralds: number
   pawnWarsEmeralds: number
   botEmeralds: number
+  knightHuntEmeralds: number
+  strategyEmeralds: number
   totalEmeralds: number
 } {
   let dojoEmeralds = 0
@@ -180,11 +278,25 @@ function recomputeTotals(
     botEmeralds += Math.max(0, Math.trunc(botWins[tier])) * BOT_WIN_EMERALDS[tier]
   }
 
+  const knightHuntEmeralds =
+    Math.max(0, Math.trunc(knightHuntFriendlyWins)) * KNIGHT_HUNT_WIN_EMERALDS.friendly +
+    Math.max(0, Math.trunc(knightHuntSmartWins)) * KNIGHT_HUNT_WIN_EMERALDS.smart
+
+  let strategyEmeralds = 0
+  for (const id of STRATEGY_LESSON_IDS) {
+    if (strategyLessons[id].emeraldsCollected) {
+      strategyEmeralds += STRATEGY_LESSON_EMERALDS
+    }
+  }
+
   return {
     dojoEmeralds,
     pawnWarsEmeralds,
     botEmeralds,
-    totalEmeralds: dojoEmeralds + pawnWarsEmeralds + botEmeralds,
+    knightHuntEmeralds,
+    strategyEmeralds,
+    totalEmeralds:
+      dojoEmeralds + pawnWarsEmeralds + botEmeralds + knightHuntEmeralds + strategyEmeralds,
   }
 }
 
@@ -216,15 +328,22 @@ export function sanitizeProgress(raw: unknown): CraftChessDojoProgress {
     }
   }
 
-  const rawWins =
-    typeof data.pawnWarsWins === 'number' && Number.isFinite(data.pawnWarsWins)
-      ? Math.max(0, Math.trunc(data.pawnWarsWins))
-      : 0
-
+  const rawWins = sanitizeNonNegInt(data.pawnWarsWins)
   const botWins = sanitizeBotWins(data.botWins)
   const badges = sanitizeBadges(data.badges, botWins)
   const unlockAllDojo = data.unlockAllDojo === true
-  const totals = recomputeTotals(levels, rawWins, botWins)
+  const knightHuntFriendlyWins = sanitizeNonNegInt(data.knightHuntFriendlyWins)
+  const knightHuntSmartWins = sanitizeNonNegInt(data.knightHuntSmartWins)
+  const strategyLessons = sanitizeStrategyLessons(data.strategyLessons)
+
+  const totals = recomputeTotals(
+    levels,
+    rawWins,
+    botWins,
+    knightHuntFriendlyWins,
+    knightHuntSmartWins,
+    strategyLessons,
+  )
 
   return {
     unlockedLevel: derivedUnlock,
@@ -236,6 +355,11 @@ export function sanitizeProgress(raw: unknown): CraftChessDojoProgress {
     botWins,
     botEmeralds: totals.botEmeralds,
     badges,
+    knightHuntFriendlyWins,
+    knightHuntSmartWins,
+    knightHuntEmeralds: totals.knightHuntEmeralds,
+    strategyLessons,
+    strategyEmeralds: totals.strategyEmeralds,
     totalEmeralds: totals.totalEmeralds,
   }
 }
@@ -305,19 +429,25 @@ export function recordDojoLevelCompletion(
   const candidateUnlock = Math.min(6, Math.max(prev.unlockedLevel, levelId + 1)) as DojoLevelId
   const unlockedNewLevel = candidateUnlock > prev.unlockedLevel ? candidateUnlock : null
 
-  const totals = recomputeTotals(levels, prev.pawnWarsWins, prev.botWins)
+  const totals = recomputeTotals(
+    levels,
+    prev.pawnWarsWins,
+    prev.botWins,
+    prev.knightHuntFriendlyWins,
+    prev.knightHuntSmartWins,
+    prev.strategyLessons,
+  )
 
   return {
     next: {
+      ...prev,
       unlockedLevel: candidateUnlock,
-      unlockAllDojo: prev.unlockAllDojo,
       levels,
       dojoEmeralds: totals.dojoEmeralds,
-      pawnWarsWins: prev.pawnWarsWins,
       pawnWarsEmeralds: totals.pawnWarsEmeralds,
-      botWins: prev.botWins,
       botEmeralds: totals.botEmeralds,
-      badges: prev.badges,
+      knightHuntEmeralds: totals.knightHuntEmeralds,
+      strategyEmeralds: totals.strategyEmeralds,
       totalEmeralds: totals.totalEmeralds,
     },
     newlyEarnedEmeralds,
@@ -331,7 +461,14 @@ export function recordPawnWarsBotWin(prev: CraftChessDojoProgress): {
   earnedEmeralds: number
 } {
   const pawnWarsWins = prev.pawnWarsWins + 1
-  const totals = recomputeTotals(prev.levels, pawnWarsWins, prev.botWins)
+  const totals = recomputeTotals(
+    prev.levels,
+    pawnWarsWins,
+    prev.botWins,
+    prev.knightHuntFriendlyWins,
+    prev.knightHuntSmartWins,
+    prev.strategyLessons,
+  )
   return {
     next: {
       ...prev,
@@ -339,9 +476,94 @@ export function recordPawnWarsBotWin(prev: CraftChessDojoProgress): {
       pawnWarsWins,
       pawnWarsEmeralds: totals.pawnWarsEmeralds,
       botEmeralds: totals.botEmeralds,
+      knightHuntEmeralds: totals.knightHuntEmeralds,
+      strategyEmeralds: totals.strategyEmeralds,
       totalEmeralds: totals.totalEmeralds,
     },
     earnedEmeralds: PAWN_WARS_WIN_EMERALDS,
+  }
+}
+
+export function recordKnightHuntBotWin(
+  prev: CraftChessDojoProgress,
+  difficulty: KnightHuntDifficulty,
+): {
+  next: CraftChessDojoProgress
+  earnedEmeralds: number
+} {
+  const knightHuntFriendlyWins =
+    difficulty === 'friendly' ? prev.knightHuntFriendlyWins + 1 : prev.knightHuntFriendlyWins
+  const knightHuntSmartWins =
+    difficulty === 'smart' ? prev.knightHuntSmartWins + 1 : prev.knightHuntSmartWins
+  const totals = recomputeTotals(
+    prev.levels,
+    prev.pawnWarsWins,
+    prev.botWins,
+    knightHuntFriendlyWins,
+    knightHuntSmartWins,
+    prev.strategyLessons,
+  )
+  return {
+    next: {
+      ...prev,
+      knightHuntFriendlyWins,
+      knightHuntSmartWins,
+      dojoEmeralds: totals.dojoEmeralds,
+      pawnWarsEmeralds: totals.pawnWarsEmeralds,
+      botEmeralds: totals.botEmeralds,
+      knightHuntEmeralds: totals.knightHuntEmeralds,
+      strategyEmeralds: totals.strategyEmeralds,
+      totalEmeralds: totals.totalEmeralds,
+    },
+    earnedEmeralds: KNIGHT_HUNT_WIN_EMERALDS[difficulty],
+  }
+}
+
+export function recordStrategyLessonCompletion(
+  prev: CraftChessDojoProgress,
+  lessonId: StrategyLessonId,
+  stars: number,
+): {
+  next: CraftChessDojoProgress
+  newlyEarnedEmeralds: number
+  isNewBest: boolean
+} {
+  const prevEntry = prev.strategyLessons[lessonId]
+  const clampedStars = Math.min(3, Math.max(1, Math.trunc(stars)))
+  const newlyEarnedEmeralds = prevEntry.emeraldsCollected ? 0 : STRATEGY_LESSON_EMERALDS
+  const isNewBest = clampedStars > prevEntry.stars
+
+  const strategyLessons: Record<StrategyLessonId, StrategyLessonProgress> = {
+    ...prev.strategyLessons,
+    [lessonId]: {
+      completed: true,
+      stars: Math.max(prevEntry.stars, clampedStars),
+      emeraldsCollected: true,
+    },
+  }
+
+  const totals = recomputeTotals(
+    prev.levels,
+    prev.pawnWarsWins,
+    prev.botWins,
+    prev.knightHuntFriendlyWins,
+    prev.knightHuntSmartWins,
+    strategyLessons,
+  )
+
+  return {
+    next: {
+      ...prev,
+      strategyLessons,
+      dojoEmeralds: totals.dojoEmeralds,
+      pawnWarsEmeralds: totals.pawnWarsEmeralds,
+      botEmeralds: totals.botEmeralds,
+      knightHuntEmeralds: totals.knightHuntEmeralds,
+      strategyEmeralds: totals.strategyEmeralds,
+      totalEmeralds: totals.totalEmeralds,
+    },
+    newlyEarnedEmeralds,
+    isNewBest,
   }
 }
 
@@ -363,7 +585,14 @@ export function recordFreePlayBotWin(
     ? BOT_TIER_IDS.filter((id) => id === tier || prev.badges.includes(id))
     : prev.badges
 
-  const totals = recomputeTotals(prev.levels, prev.pawnWarsWins, botWins)
+  const totals = recomputeTotals(
+    prev.levels,
+    prev.pawnWarsWins,
+    botWins,
+    prev.knightHuntFriendlyWins,
+    prev.knightHuntSmartWins,
+    prev.strategyLessons,
+  )
   return {
     next: {
       ...prev,
@@ -372,6 +601,8 @@ export function recordFreePlayBotWin(
       dojoEmeralds: totals.dojoEmeralds,
       pawnWarsEmeralds: totals.pawnWarsEmeralds,
       botEmeralds: totals.botEmeralds,
+      knightHuntEmeralds: totals.knightHuntEmeralds,
+      strategyEmeralds: totals.strategyEmeralds,
       totalEmeralds: totals.totalEmeralds,
     },
     earnedEmeralds: rewardEmeralds,

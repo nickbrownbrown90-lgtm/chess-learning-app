@@ -31,6 +31,7 @@ interface PawnWarsPanelProps {
   onHint: () => void
   onUndo: () => void
   onReset: () => void
+  onBackToHub?: () => void
 }
 
 function getStatusText(
@@ -94,6 +95,7 @@ export function PawnWarsPanel({
   onHint,
   onUndo,
   onReset,
+  onBackToHub,
 }: PawnWarsPanelProps) {
   const status = getStatusText(state, playMode, aiThinking)
   const canUndo = state.history.length > 0
@@ -110,6 +112,17 @@ export function PawnWarsPanel({
 
   return (
     <section className="side-panel p-4 flex flex-col gap-3 w-full">
+      {onBackToHub && (
+        <div>
+          <button
+            type="button"
+            onClick={onBackToHub}
+            className="control-btn px-3 text-sm font-bold cursor-pointer inline-flex items-center gap-1"
+          >
+            <BiText text={UI_COPY.backToHub} lang={lang} layout="inline" />
+          </button>
+        </div>
+      )}
       <div className="flex items-start justify-between gap-2 flex-wrap">
         <h2 className="brand-heading text-xl sm:text-2xl font-extrabold">
           <BiText text={UI_COPY.pawnWarsTitle} lang={lang} />

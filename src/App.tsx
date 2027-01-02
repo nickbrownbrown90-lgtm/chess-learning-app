@@ -4,10 +4,14 @@ import { Board, BoardCanvas } from './components/Board'
 import type { EmeraldBurstEvent } from './components/BoardEffects'
 import { DojoDialogs, type DojoClearSummary } from './components/DojoDialogs'
 import { DojoShelf } from './components/DojoPanel'
+import { DrillsHub } from './components/DrillsHub'
 import { FreePlayPanel } from './components/FreePlayPanel'
+import { KnightHuntDialog } from './components/KnightHuntDialog'
+import { KnightHuntPanel } from './components/KnightHuntPanel'
 import { MissionCard, type MissionCallout } from './components/MissionCard'
 import { PawnWarsDialog } from './components/PawnWarsDialog'
 import { PawnWarsPanel } from './components/PawnWarsPanel'
+import { StrategyLessonView } from './components/StrategyLessonView'
 import { TopNav, type AppMode } from './components/TopNav'
 import { chooseBotMove, type FreePlayOpponent } from './lib/bots'
 import {
@@ -48,6 +52,18 @@ import {
   type LanguageMode,
 } from './lib/i18n'
 import {
+  applyKnightHuntMove,
+  buildKnightHuntBoardSquares,
+  chooseKnightHuntAiMove,
+  createKnightHuntState,
+  getKnightHuntHint,
+  getKnightHuntLegalMoves,
+  undoKnightHuntMove,
+  type KnightHuntHint,
+  type KnightHuntOpponent,
+  type KnightHuntState,
+} from './lib/knightHuntEngine'
+import {
   applyPawnWarsMove,
   buildPawnWarsBoardSquares,
   choosePawnWarsAiMove,
@@ -63,20 +79,31 @@ import {
   loadDojoProgress,
   recordDojoLevelCompletion,
   recordFreePlayBotWin,
+  recordKnightHuntBotWin,
   recordPawnWarsBotWin,
+  recordStrategyLessonCompletion,
   saveDojoProgress,
   setUnlockAllDojo,
   type BotTierId,
   type CraftChessDojoProgress,
   type DojoLevelId,
+  type StrategyLessonId,
 } from './lib/progressStorage'
+import { getStrategyLesson } from './lib/strategyCatalog'
 import { sounds } from './lib/sounds'
 import { stopSpeech } from './lib/speech'
+
+type DrillsSubView =
+  | { kind: 'hub' }
+  | { kind: 'pawn-wars' }
+  | { kind: 'knight-hunt' }
+  | { kind: 'strategy'; lessonId: StrategyLessonId }
 
 const EMPTY_LEGAL_MOVES = new Map<SquareName, { isCapture: boolean }>()
 
 export default function App() {
   const [activeMode, setActiveMode] = useState<AppMode>('dojo')
+  const [drillsView, setDrillsView] = useState<DrillsSubView>({ kind: 'hub' })
   const [theme, setTheme] = useState<ThemeMode>('blocky')
   const [lang, setLang] = useState<LanguageMode>(() => loadLanguageMode())
   const [dangerVision, setDangerVision] = useState(false)
@@ -106,7 +133,7 @@ export default function App() {
   const [showDojoClearDialog, setShowDojoClearDialog] = useState(false)
   const cheerIndexRef = useRef(0)
 
-  // Pawn Wars state
+  // Pawn Wars state (inside Drills & Strategies)
   const [pawnWarsPlayMode, setPawnWarsPlayMode] = useState<PawnWarsPlayMode>('bot')
   const [pawnWarsState, setPawnWarsState] = useState<PawnWarsState>(() => createPawnWarsState())
   const [pawnWarsSelectedSquare, setPawnWarsSelectedSquare] = useState<SquareName | null>(null)
@@ -115,10 +142,28 @@ export default function App() {
   const [pawnWarsCoachHint, setPawnWarsCoachHint] = useState<CoachHint | null>(null)
 
   const pawnWarsAiThinking =
-    activeMode === 'pawn-wars' &&
+    activeMode === 'drills' &&
+    drillsView.kind === 'pawn-wars' &&
     pawnWarsPlayMode === 'bot' &&
     pawnWarsState.outcome.status === 'playing' &&
     pawnWarsState.turn === 'b'
+
+  // Knight Treasure Hunt state (inside Drills & Strategies)
+  const [knightHuntOpponent, setKnightHuntOpponent] = useState<KnightHuntOpponent>('friendly')
+  const [knightHuntState, setKnightHuntState] = useState<KnightHuntState>(() =>
+    createKnightHuntState(),
+  )
+  const [knightHuntSelectedSquare, setKnightHuntSelectedSquare] = useState<SquareName | null>(null)
+  const [knightHuntDialogDismissed, setKnightHuntDialogDismissed] = useState(false)
+  const [knightHuntLastReward, setKnightHuntLastReward] = useState(0)
+  const [knightHuntHint, setKnightHuntHint] = useState<KnightHuntHint | null>(null)
+
+  const knightHuntAiThinking =
+    activeMode === 'drills' &&
+    drillsView.kind === 'knight-hunt' &&
+    knightHuntOpponent !== 'local' &&
+    knightHuntState.outcome.status === 'playing' &&
+    knightHuntState.turn === 'b'
 
   // Free Play state (preserved in memory when switching tabs)
   const [freePlayEngine] = useState(() => new ChessEngine())
@@ -141,6 +186,7 @@ export default function App() {
 
   // Timer refs for clean cancellation on mode switch / reset / undo / unmount
   const aiTimerRef = useRef<number | null>(null)
+  const knightAiTimerRef = useRef<number | null>(null)
   const freePlayAiTimerRef = useRef<number | null>(null)
   const fxTimerRef = useRef<number | null>(null)
   const nudgeTimerRef = useRef<number | null>(null)
@@ -151,6 +197,13 @@ export default function App() {
     if (aiTimerRef.current !== null) {
       window.clearTimeout(aiTimerRef.current)
       aiTimerRef.current = null
+    }
+  }, [])
+
+  const clearKnightAiTimer = useCallback(() => {
+    if (knightAiTimerRef.current !== null) {
+      window.clearTimeout(knightAiTimerRef.current)
+      knightAiTimerRef.current = null
     }
   }, [])
 
@@ -192,6 +245,7 @@ export default function App() {
     return () => {
       stopSpeech()
       if (aiTimerRef.current !== null) window.clearTimeout(aiTimerRef.current)
+      if (knightAiTimerRef.current !== null) window.clearTimeout(knightAiTimerRef.current)
       if (freePlayAiTimerRef.current !== null) window.clearTimeout(freePlayAiTimerRef.current)
       if (fxTimerRef.current !== null) window.clearTimeout(fxTimerRef.current)
       if (nudgeTimerRef.current !== null) window.clearTimeout(nudgeTimerRef.current)
@@ -273,13 +327,55 @@ export default function App() {
     [lang],
   )
 
+  const resetMiniGameStates = useCallback(() => {
+    setPawnWarsState(createPawnWarsState())
+    setPawnWarsSelectedSquare(null)
+    setPawnWarsDialogDismissed(false)
+    setPawnWarsLastReward(0)
+    setPawnWarsCoachHint(null)
+
+    setKnightHuntState(createKnightHuntState())
+    setKnightHuntSelectedSquare(null)
+    setKnightHuntDialogDismissed(false)
+    setKnightHuntLastReward(0)
+    setKnightHuntHint(null)
+  }, [])
+
+  const openDrillsSubView = useCallback(
+    (nextView: DrillsSubView) => {
+      stopSpeech()
+      clearAiTimer()
+      clearKnightAiTimer()
+      clearTransientFx()
+      resetMiniGameStates()
+      setActiveMode('drills')
+      setDrillsView(nextView)
+      sounds.playToggle(true)
+      if (nextView.kind === 'hub') {
+        setAnnouncement('Drills and Strategies Hub.')
+      } else if (nextView.kind === 'pawn-wars') {
+        setAnnouncement("Switched to Pawn Wars. Louis's turn to move.")
+      } else if (nextView.kind === 'knight-hunt') {
+        setAnnouncement("Switched to Knight Treasure Hunt. Louis's turn to move.")
+      } else {
+        const lesson = getStrategyLesson(nextView.lessonId)
+        setAnnouncement(`Opened strategy lesson: ${lesson.title.en}.`)
+      }
+    },
+    [clearAiTimer, clearKnightAiTimer, clearTransientFx, resetMiniGameStates],
+  )
+
   const handleModeChange = useCallback(
     (nextMode: AppMode) => {
       if (nextMode === activeMode) {
+        if (nextMode === 'drills' && drillsView.kind !== 'hub') {
+          openDrillsSubView({ kind: 'hub' })
+        }
         return
       }
       stopSpeech()
       clearAiTimer()
+      clearKnightAiTimer()
       clearFreePlayAiTimer()
       clearTransientFx()
 
@@ -297,11 +393,10 @@ export default function App() {
       setShowDojoClearDialog(false)
       setShowDojoBriefing(false)
 
-      setPawnWarsState(createPawnWarsState())
-      setPawnWarsSelectedSquare(null)
-      setPawnWarsDialogDismissed(false)
-      setPawnWarsLastReward(0)
-      setPawnWarsCoachHint(null)
+      resetMiniGameStates()
+      if (nextMode === 'drills') {
+        setDrillsView({ kind: 'hub' })
+      }
 
       setActiveMode(nextMode)
       sounds.playToggle(true)
@@ -309,8 +404,8 @@ export default function App() {
       if (nextMode === 'dojo') {
         const copy = DOJO_LEVEL_COPY[activeDojoLevelId]
         setAnnouncement(`Switched to Piece Dojo. Mission ${activeDojoLevelId}: ${copy.title.en}.`)
-      } else if (nextMode === 'pawn-wars') {
-        setAnnouncement("Switched to Pawn Wars. Louis's turn to move.")
+      } else if (nextMode === 'drills') {
+        setAnnouncement('Switched to Drills and Strategies Hub.')
       } else {
         setAnnouncement(
           `Switched to Free Play. ${colorLabel(freePlaySnapshot.turn)} to move.`,
@@ -322,8 +417,12 @@ export default function App() {
       activeMode,
       clearAiTimer,
       clearFreePlayAiTimer,
+      clearKnightAiTimer,
       clearTransientFx,
+      drillsView.kind,
       freePlaySnapshot.turn,
+      openDrillsSubView,
+      resetMiniGameStates,
     ],
   )
 
@@ -671,7 +770,8 @@ export default function App() {
 
   useEffect(() => {
     if (
-      activeMode !== 'pawn-wars' ||
+      activeMode !== 'drills' ||
+      drillsView.kind !== 'pawn-wars' ||
       pawnWarsPlayMode !== 'bot' ||
       pawnWarsState.outcome.status !== 'playing' ||
       pawnWarsState.turn !== 'b'
@@ -695,7 +795,7 @@ export default function App() {
         aiTimerRef.current = null
       }
     }
-  }, [activeMode, finalizePawnWarsMove, pawnWarsPlayMode, pawnWarsState])
+  }, [activeMode, drillsView.kind, finalizePawnWarsMove, pawnWarsPlayMode, pawnWarsState])
 
   const handlePawnWarsSquarePress = useCallback(
     (square: SquareName) => {
@@ -803,6 +903,263 @@ export default function App() {
       )
     },
     [clearAiTimer, clearTransientFx, pawnWarsPlayMode],
+  )
+
+  // ---------------------------------------------------------------------------
+  // Knight Treasure Hunt derived values & handlers
+  // ---------------------------------------------------------------------------
+  const knightHuntDangerAttacker = useMemo(
+    () => (knightHuntOpponent !== 'local' ? 'b' : knightHuntState.turn === 'w' ? 'b' : 'w'),
+    [knightHuntOpponent, knightHuntState.turn],
+  )
+  const knightHuntSquares = useMemo(
+    () => buildKnightHuntBoardSquares(knightHuntState, knightHuntDangerAttacker),
+    [knightHuntDangerAttacker, knightHuntState],
+  )
+  const knightHuntDangerCount = useMemo(
+    () => knightHuntSquares.reduce((acc, sq) => (sq.isDanger ? acc + 1 : acc), 0),
+    [knightHuntSquares],
+  )
+  const knightHuntLegalMoves = useMemo(() => {
+    const activeSquare =
+      knightHuntState.turn === 'w' ? knightHuntState.whiteSquare : knightHuntState.blackSquare
+    if (
+      knightHuntState.outcome.status !== 'playing' ||
+      knightHuntSelectedSquare !== activeSquare
+    ) {
+      return EMPTY_LEGAL_MOVES
+    }
+    if (knightHuntOpponent !== 'local' && knightHuntState.turn !== 'w') {
+      return EMPTY_LEGAL_MOVES
+    }
+    return getKnightHuntLegalMoves(knightHuntState)
+  }, [knightHuntOpponent, knightHuntSelectedSquare, knightHuntState])
+
+  const finalizeKnightHuntMove = useCallback(
+    (
+      nextState: KnightHuntState,
+      collectedCoin: boolean,
+      coinCollectedAt: SquareName | null,
+      wonNow: boolean,
+      movedTo: SquareName,
+    ) => {
+      setKnightHuntState(nextState)
+      setKnightHuntSelectedSquare(null)
+      setKnightHuntDialogDismissed(false)
+      setKnightHuntHint(null)
+
+      if (collectedCoin && coinCollectedAt) {
+        spawnEmeraldBurst(coinCollectedAt)
+      }
+
+      if (wonNow && nextState.outcome.status === 'win') {
+        const { winner } = nextState.outcome
+        const isCelebratedWin = knightHuntOpponent === 'local' || winner === 'w'
+        if (isCelebratedWin) {
+          sounds.playVictoryFanfare()
+          triggerConfetti()
+        } else {
+          sounds.playGameOver(false)
+        }
+
+        if (knightHuntOpponent !== 'local' && winner === 'w') {
+          const reward = recordKnightHuntBotWin(progress, knightHuntOpponent)
+          setProgress(reward.next)
+          saveDojoProgress(reward.next)
+          setKnightHuntLastReward(reward.earnedEmeralds)
+          setAnnouncement(
+            `Treasure Master, Louis! You collected 3 coins and earned ${reward.earnedEmeralds} emeralds!`,
+          )
+        } else {
+          setKnightHuntLastReward(0)
+          setAnnouncement(`${colorLabel(winner)} wins Knight Treasure Hunt!`)
+        }
+        return
+      }
+
+      if (collectedCoin) {
+        sounds.playEmeraldPickup()
+        setAnnouncement(
+          `Coin collected on ${movedTo.toUpperCase()}! Score: White ${nextState.whiteScore}, Black ${nextState.blackScore}.`,
+        )
+      } else {
+        sounds.playMove(theme)
+        setAnnouncement(`Knight hopped to ${movedTo.toUpperCase()}. ${colorLabel(nextState.turn)} to move.`)
+      }
+    },
+    [knightHuntOpponent, progress, spawnEmeraldBurst, theme, triggerConfetti],
+  )
+
+  useEffect(() => {
+    if (
+      activeMode !== 'drills' ||
+      drillsView.kind !== 'knight-hunt' ||
+      knightHuntOpponent === 'local' ||
+      knightHuntState.outcome.status !== 'playing' ||
+      knightHuntState.turn !== 'b'
+    ) {
+      return
+    }
+
+    const timerId = window.setTimeout(() => {
+      knightAiTimerRef.current = null
+      const target = chooseKnightHuntAiMove(knightHuntState, knightHuntOpponent)
+      if (!target) return
+      const applied = applyKnightHuntMove(knightHuntState, target)
+      if (!applied) return
+      finalizeKnightHuntMove(
+        applied.state,
+        applied.collectedCoin,
+        applied.coinCollectedAt,
+        applied.wonNow,
+        target,
+      )
+    }, 400)
+    knightAiTimerRef.current = timerId
+
+    return () => {
+      window.clearTimeout(timerId)
+      if (knightAiTimerRef.current === timerId) {
+        knightAiTimerRef.current = null
+      }
+    }
+  }, [activeMode, drillsView.kind, finalizeKnightHuntMove, knightHuntOpponent, knightHuntState])
+
+  const handleKnightHuntSquarePress = useCallback(
+    (square: SquareName) => {
+      if (knightHuntState.outcome.status !== 'playing' || knightHuntAiThinking) {
+        return
+      }
+      if (knightHuntOpponent !== 'local' && knightHuntState.turn !== 'w') {
+        return
+      }
+
+      const activeSquare =
+        knightHuntState.turn === 'w' ? knightHuntState.whiteSquare : knightHuntState.blackSquare
+
+      if (knightHuntSelectedSquare === activeSquare) {
+        if (square === activeSquare) {
+          setKnightHuntSelectedSquare(null)
+          sounds.playToggle(false)
+          return
+        }
+        if (knightHuntLegalMoves.has(square)) {
+          const applied = applyKnightHuntMove(knightHuntState, square)
+          if (applied) {
+            finalizeKnightHuntMove(
+              applied.state,
+              applied.collectedCoin,
+              applied.coinCollectedAt,
+              applied.wonNow,
+              square,
+            )
+          }
+          return
+        }
+        setKnightHuntSelectedSquare(null)
+        return
+      }
+
+      if (square === activeSquare) {
+        setKnightHuntSelectedSquare(square)
+        sounds.playSelect()
+        return
+      }
+
+      // Friendly convenience: if Louis taps a direct L-jump target without first selecting his knight, move right away!
+      const directMoves = getKnightHuntLegalMoves(knightHuntState)
+      if (directMoves.has(square)) {
+        const applied = applyKnightHuntMove(knightHuntState, square)
+        if (applied) {
+          finalizeKnightHuntMove(
+            applied.state,
+            applied.collectedCoin,
+            applied.coinCollectedAt,
+            applied.wonNow,
+            square,
+          )
+        }
+      }
+    },
+    [
+      finalizeKnightHuntMove,
+      knightHuntAiThinking,
+      knightHuntLegalMoves,
+      knightHuntOpponent,
+      knightHuntSelectedSquare,
+      knightHuntState,
+    ],
+  )
+
+  const handleKnightHuntHint = useCallback(() => {
+    const hint = getKnightHuntHint(knightHuntState)
+    if (!hint) return
+    setKnightHuntHint(hint)
+    sounds.playSelect()
+    setAnnouncement(`Hint for Louis: hop Knight to ${hint.to.toUpperCase()}.`)
+  }, [knightHuntState])
+
+  const handleKnightHuntUndo = useCallback(() => {
+    const wasAiThinking = knightAiTimerRef.current !== null
+    clearKnightAiTimer()
+    const plies: 1 | 2 =
+      knightHuntOpponent !== 'local' && !wasAiThinking && knightHuntState.turn === 'w' ? 2 : 1
+    const restored = undoKnightHuntMove(knightHuntState, plies)
+    if (!restored) return
+    clearTransientFx()
+    setKnightHuntState(restored)
+    setKnightHuntSelectedSquare(null)
+    setKnightHuntDialogDismissed(false)
+    setKnightHuntLastReward(0)
+    setKnightHuntHint(null)
+    sounds.playUndo()
+    setAnnouncement(`Undo: ${colorLabel(restored.turn)} to move.`)
+  }, [clearKnightAiTimer, clearTransientFx, knightHuntOpponent, knightHuntState])
+
+  const handleKnightHuntReset = useCallback(() => {
+    clearKnightAiTimer()
+    clearTransientFx()
+    setKnightHuntState(createKnightHuntState())
+    setKnightHuntSelectedSquare(null)
+    setKnightHuntDialogDismissed(false)
+    setKnightHuntLastReward(0)
+    setKnightHuntHint(null)
+    sounds.playToggle(true)
+    setAnnouncement("Knight Treasure Hunt reset. Louis's turn.")
+  }, [clearKnightAiTimer, clearTransientFx])
+
+  const handleKnightHuntOpponentChange = useCallback(
+    (nextOpponent: KnightHuntOpponent) => {
+      if (nextOpponent === knightHuntOpponent) return
+      clearKnightAiTimer()
+      clearTransientFx()
+      setKnightHuntOpponent(nextOpponent)
+      setKnightHuntState(createKnightHuntState())
+      setKnightHuntSelectedSquare(null)
+      setKnightHuntDialogDismissed(false)
+      setKnightHuntLastReward(0)
+      setKnightHuntHint(null)
+      sounds.playToggle(true)
+      setAnnouncement(
+        nextOpponent === 'local'
+          ? 'Knight Treasure Hunt set to 2-Player local.'
+          : `Knight Treasure Hunt opponent set to ${nextOpponent} bot.`,
+      )
+    },
+    [clearKnightAiTimer, clearTransientFx, knightHuntOpponent],
+  )
+
+  const handleStrategyLessonComplete = useCallback(
+    (lessonId: StrategyLessonId, stars: number) => {
+      const result = recordStrategyLessonCompletion(progress, lessonId, stars)
+      setProgress(result.next)
+      saveDojoProgress(result.next)
+      return {
+        newlyEarnedEmeralds: result.newlyEarnedEmeralds,
+        isNewBest: result.isNewBest,
+      }
+    },
+    [progress],
   )
 
   // ---------------------------------------------------------------------------
@@ -988,12 +1345,23 @@ export default function App() {
     if (next) {
       sounds.playDangerWarning()
       const count =
-        activeMode === 'pawn-wars' ? pawnWarsDangerCount : freePlaySnapshot.dangerSquares.size
+        activeMode === 'drills' && drillsView.kind === 'pawn-wars'
+          ? pawnWarsDangerCount
+          : activeMode === 'drills' && drillsView.kind === 'knight-hunt'
+            ? knightHuntDangerCount
+            : freePlaySnapshot.dangerSquares.size
       setAnnouncement(`Danger Vision enabled. ${count} squares attacked.`)
     } else {
       setAnnouncement('Danger Vision disabled.')
     }
-  }, [activeMode, dangerVision, freePlaySnapshot.dangerSquares.size, pawnWarsDangerCount])
+  }, [
+    activeMode,
+    dangerVision,
+    drillsView.kind,
+    freePlaySnapshot.dangerSquares.size,
+    knightHuntDangerCount,
+    pawnWarsDangerCount,
+  ])
 
   const handleFreePlayHint = useCallback(() => {
     const hint = getFreePlayCoachHint(freePlaySnapshot.fen)
@@ -1184,14 +1552,25 @@ export default function App() {
               onDismissBriefing={() => setShowDojoBriefing(false)}
               onCraftDiamondQueen={handleCraftDiamondQueen}
               onNextLevel={handleDojoNextLevel}
-              onGoToPawnWars={() => handleModeChange('pawn-wars')}
+              onGoToPawnWars={() => openDrillsSubView({ kind: 'pawn-wars' })}
               onReplay={handleDojoRestart}
               onDismissClear={() => setShowDojoClearDialog(false)}
             />
           </>
         )}
 
-        {activeMode === 'pawn-wars' && (
+        {activeMode === 'drills' && drillsView.kind === 'hub' && (
+          <DrillsHub
+            progress={progress}
+            theme={theme}
+            lang={lang}
+            onOpenPawnWars={() => openDrillsSubView({ kind: 'pawn-wars' })}
+            onOpenKnightHunt={() => openDrillsSubView({ kind: 'knight-hunt' })}
+            onOpenLesson={(lessonId) => openDrillsSubView({ kind: 'strategy', lessonId })}
+          />
+        )}
+
+        {activeMode === 'drills' && drillsView.kind === 'pawn-wars' && (
           <>
             <div className="flex flex-col items-center justify-center shrink-0 lg:sticky lg:top-4">
               <BoardCanvas
@@ -1227,6 +1606,7 @@ export default function App() {
                 onHint={handlePawnWarsHint}
                 onUndo={handlePawnWarsUndo}
                 onReset={handlePawnWarsReset}
+                onBackToHub={() => openDrillsSubView({ kind: 'hub' })}
               />
             </div>
 
@@ -1243,6 +1623,88 @@ export default function App() {
               onDismiss={() => setPawnWarsDialogDismissed(true)}
             />
           </>
+        )}
+
+        {activeMode === 'drills' && drillsView.kind === 'knight-hunt' && (
+          <>
+            <div className="flex flex-col items-center justify-center shrink-0 lg:sticky lg:top-4">
+              <BoardCanvas
+                squares={knightHuntSquares}
+                theme={theme}
+                dangerVision={dangerVision}
+                selectedSquare={knightHuntSelectedSquare}
+                lastMove={knightHuntState.lastMove}
+                legalMoves={knightHuntLegalMoves}
+                treasureCoinSquare={
+                  knightHuntState.outcome.status === 'playing' ? knightHuntState.coinSquare : null
+                }
+                hintSquare={knightHuntHint?.from ?? null}
+                hintTargetSquare={knightHuntHint?.to ?? null}
+                bursts={bursts}
+                showConfetti={showConfetti}
+                confettiKey={confettiKey}
+                ariaLabel="Knight Treasure Hunt chessboard"
+                onSquarePress={handleKnightHuntSquarePress}
+              />
+            </div>
+
+            <div className="w-full max-w-2xl lg:w-[25rem] xl:w-[27rem] shrink-0">
+              <KnightHuntPanel
+                state={knightHuntState}
+                opponent={knightHuntOpponent}
+                aiThinking={knightHuntAiThinking}
+                dangerVision={dangerVision}
+                dangerCount={knightHuntDangerCount}
+                friendlyWins={progress.knightHuntFriendlyWins}
+                smartWins={progress.knightHuntSmartWins}
+                theme={theme}
+                lang={lang}
+                muted={muted}
+                activeHint={knightHuntHint}
+                onOpponentChange={handleKnightHuntOpponentChange}
+                onToggleDangerVision={handleToggleDangerVision}
+                onHint={handleKnightHuntHint}
+                onUndo={handleKnightHuntUndo}
+                onReset={handleKnightHuntReset}
+                onBackToHub={() => openDrillsSubView({ kind: 'hub' })}
+              />
+            </div>
+
+            <KnightHuntDialog
+              state={knightHuntState}
+              opponent={knightHuntOpponent}
+              theme={theme}
+              lang={lang}
+              muted={muted}
+              showDialog={!knightHuntDialogDismissed}
+              lastRewardEmeralds={knightHuntLastReward}
+              onRematch={handleKnightHuntReset}
+              onUndo={handleKnightHuntUndo}
+              onBackToHub={() => openDrillsSubView({ kind: 'hub' })}
+              onDismiss={() => setKnightHuntDialogDismissed(true)}
+            />
+          </>
+        )}
+
+        {activeMode === 'drills' && drillsView.kind === 'strategy' && (
+          <StrategyLessonView
+            key={drillsView.lessonId}
+            lesson={getStrategyLesson(drillsView.lessonId)}
+            theme={theme}
+            lang={lang}
+            muted={muted}
+            dangerVision={dangerVision}
+            bursts={bursts}
+            showConfetti={showConfetti}
+            confettiKey={confettiKey}
+            onToggleDangerVision={handleToggleDangerVision}
+            onEmeraldBurst={spawnEmeraldBurst}
+            onConfetti={triggerConfetti}
+            onAnnounce={setAnnouncement}
+            onLessonComplete={handleStrategyLessonComplete}
+            onBackToHub={() => openDrillsSubView({ kind: 'hub' })}
+            onSelectLesson={(lessonId) => openDrillsSubView({ kind: 'strategy', lessonId })}
+          />
         )}
 
         {activeMode === 'free-play' && (

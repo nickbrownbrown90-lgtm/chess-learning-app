@@ -635,3 +635,91 @@ dialog:modal {
   border: 0 !important;
   white-space: nowrap !important;
 }
+
+/* Drills & Strategies Hub — container-query responsive card grids */
+.drills-hub-container {
+  container: drills-hub / inline-size;
+}
+
+.drills-hub-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.875rem;
+}
+
+@container drills-hub (inline-size >= 36rem) {
+  .drills-hub-grid-games {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .drills-hub-grid-lessons {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container drills-hub (inline-size >= 56rem) {
+  .drills-hub-grid-lessons {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.drills-card {
+  min-block-size: max(var(--target-size), 9.5rem);
+  height: 100%;
+  width: 100%;
+}
+
+/* SVG tactic overlay reveal animations (final state always visible under reduced motion) */
+@keyframes tactic-beam-reveal {
+  0% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes tactic-mark-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.tactic-beam-enter,
+.tactic-square-mark {
+  opacity: 1;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.tactic-beam-enter {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: tactic-beam-reveal 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+}
+
+.tactic-square-mark {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: tactic-mark-pop 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+}
+
+/* Strategy Quiz option feedback overrides (higher specificity than base .control-btn) */
+.control-btn.quiz-option-correct {
+  background: #a7f3d0;
+  border-color: #065f46;
+  color: #022c22;
+}
+
+.control-btn.quiz-option-wrong {
+  background: #ffedd5;
+  border-color: #c2410c;
+  color: #431407;
+  opacity: 0.88;
+}

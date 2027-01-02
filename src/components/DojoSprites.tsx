@@ -340,6 +340,76 @@ export function DiamondQueenSvg({
   )
 }
 
+const TREASURE_COIN_GRID = [
+  '................',
+  '.....OOOOOO.....',
+  '...OOHYYYYHOO...',
+  '..OHYWWWWWWYHO..',
+  '..OYWWYYYYWWYO..',
+  '.OHYWYOOOOWYWHO.',
+  '.OYWYOYHHYOWWYO.',
+  '.OYWYOYHHYOWDYO.',
+  '.OYWYOYDDYOWDYO.',
+  '.OYWYOYDDYOWDYO.',
+  '.ODYWYOOOOWDDYO.',
+  '..OYDWWDDWWDDYO.',
+  '..OHDDWWWWDDHO..',
+  '...OODDDDDDOO...',
+  '.....OOOOOO.....',
+  '................',
+] as const
+
+const TREASURE_COIN_RECTS = compilePixelGrid(TREASURE_COIN_GRID, {
+  O: '#78350f',
+  H: '#fef08a',
+  W: '#fef9c3',
+  Y: '#facc15',
+  D: '#d97706',
+})
+
+export function TreasureCoinSvg({
+  theme,
+  className = 'w-6 h-6',
+}: {
+  theme: ThemeMode
+  className?: string
+}) {
+  if (theme === 'blocky') {
+    return (
+      <svg
+        viewBox="0 0 16 16"
+        shapeRendering="crispEdges"
+        aria-hidden="true"
+        focusable="false"
+        className={`drop-shadow-[0_2px_2px_rgba(120,53,15,0.55)] ${className}`}
+      >
+        {TREASURE_COIN_RECTS.map((rect, idx) => (
+          <rect key={idx} x={rect.x} y={rect.y} width={rect.w} height={1} fill={rect.fill} />
+        ))}
+      </svg>
+    )
+  }
+
+  return (
+    <svg
+      viewBox="0 0 32 32"
+      aria-hidden="true"
+      focusable="false"
+      className={`drop-shadow-[0_2px_3px_rgba(120,53,15,0.45)] ${className}`}
+    >
+      <circle cx="16" cy="16" r="13" fill="#f59e0b" stroke="#78350f" strokeWidth="2.2" />
+      <circle cx="16" cy="16" r="9.5" fill="#fde047" stroke="#b45309" strokeWidth="1.4" />
+      <path
+        d="M16 10l1.6 3.5 3.8.4-2.8 2.6.8 3.7L16 18.4l-3.4 1.8.8-3.7-2.8-2.6 3.8-.4z"
+        fill="#d97706"
+        stroke="#92400e"
+        strokeWidth="0.9"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
 export function StarIcon({
   filled,
   className = 'w-4 h-4',

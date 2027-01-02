@@ -1,7 +1,7 @@
 import type { Square as SquareName } from 'chess.js'
 import { PIECE_NAMES, colorLabel, type BoardSquareData, type ThemeMode } from '../lib/chessEngine'
 import type { ObstacleKind } from '../lib/dojoEngine'
-import { DiamondQueenSvg, EmeraldSvg, ObstacleTile, ZombiePawnSvg } from './DojoSprites'
+import { DiamondQueenSvg, EmeraldSvg, ObstacleTile, TreasureCoinSvg, ZombiePawnSvg } from './DojoSprites'
 import { Piece } from './Piece'
 
 interface SquareProps {
@@ -14,6 +14,7 @@ interface SquareProps {
   isInCheck: boolean
   showDanger: boolean
   hasEmerald?: boolean
+  hasTreasureCoin?: boolean
   obstacle?: ObstacleKind | null
   isZombieDummy?: boolean
   isGuardian?: boolean
@@ -35,6 +36,7 @@ export function Square({
   isInCheck,
   showDanger,
   hasEmerald = false,
+  hasTreasureCoin = false,
   obstacle = null,
   isZombieDummy = false,
   isGuardian = false,
@@ -66,6 +68,9 @@ export function Square({
 
   if (hasEmerald) {
     labelParts.push('emerald collectible')
+  }
+  if (hasTreasureCoin) {
+    labelParts.push('treasure coin goal')
   }
   if (isPromotionBeacon && !isDiamondQueen) {
     labelParts.push('promotion goal')
@@ -229,6 +234,16 @@ export function Square({
           className="emerald-float pointer-events-none absolute top-[3%] right-[3%] z-[25] w-[42%] h-[42%] flex items-center justify-center"
         >
           <EmeraldSvg theme={theme} className="w-full h-full" />
+        </span>
+      )}
+
+      {/* Treasure Coin goal for Knight Treasure Hunt */}
+      {hasTreasureCoin && !piece && !obstacle && (
+        <span
+          aria-hidden="true"
+          className="emerald-float pointer-events-none absolute inset-0 z-[25] flex items-center justify-center"
+        >
+          <TreasureCoinSvg theme={theme} className="w-[68%] h-[68%]" />
         </span>
       )}
 

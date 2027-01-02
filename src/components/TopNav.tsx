@@ -3,7 +3,7 @@ import { UI_COPY, type BilingualText, type LanguageMode } from '../lib/i18n'
 import { BiText } from './BilingualUi'
 import { EmeraldSvg } from './DojoSprites'
 
-export type AppMode = 'dojo' | 'pawn-wars' | 'free-play'
+export type AppMode = 'dojo' | 'drills' | 'free-play'
 
 interface TopNavProps {
   activeMode: AppMode
@@ -19,7 +19,7 @@ interface TopNavProps {
 
 const MODE_OPTIONS: readonly { id: AppMode; label: BilingualText }[] = [
   { id: 'dojo', label: UI_COPY.modeDojo },
-  { id: 'pawn-wars', label: UI_COPY.modePawnWars },
+  { id: 'drills', label: UI_COPY.modeDrills },
   { id: 'free-play', label: UI_COPY.modeFreePlay },
 ] as const
 
